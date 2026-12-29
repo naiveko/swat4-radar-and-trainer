@@ -24,6 +24,9 @@ SWAT 4（GOG 黄金版，32 位 Unreal Engine 2）的两个单机工具，**同�
 | `cheat-table/启动游戏并加载修改器.bat` | 未检测到 `Swat4.exe` 时先启动本体，再启动 CE 并加载本表 |
 | `cheat-table/启动资料片并加载修改器.bat` | 同上，启动的是 `ContentExpansion\System\Swat4X.exe` |
 | `cheat-table/使用说明.md` | 修改器功能、两版偏移对照表、一键脚本逻辑、CE 内实测记录（本体 + 资料片）与未验证项 |
+| `launcher/无边框全屏启动.ps1` | 无边框全屏启动脚本（非独占模式，1920×1080；本体 + 资料片；只选 ≥1920×1080 的显示器，资料片自动补 dgVoodoo2 包装，窗口出现后压成 WS_POPUP 无边框） |
+| `launcher/无边框全屏启动.bat` | 双击入口：转发到同目录 .ps1（菜单选 1 本体 / 2 资料片） |
+| `launcher/README.md` | 启动脚本用法、原理与实测记录 |
 | `LICENSE` | GNU GPL-3.0 |
 
 ## 雷达 Mod
@@ -37,15 +40,22 @@ SWAT 4（GOG 黄金版，32 位 Unreal Engine 2）的两个单机工具，**同�
 - 置顶无边框、`WS_EX_TRANSPARENT` 点击穿透、`WS_EX_NOACTIVATE` 不抢焦点（SWAT 4 是置顶窗口，一失焦就自缩）；跟随游戏客户区移动/缩放；`SetProcessDPIAware` 按物理像素绘制（150% 缩放实测对齐）。
 - 不做圆形雷达盘，只用颜色标记 + 标签。
 
-### 使用（重要：游戏必须窗口化）
+### 使用（重要：游戏必须窗口化或非独占无边框全屏）
 
-覆盖层是 Layered 窗口，要靠桌面合成才能显示。SWAT 4 若以独占全屏运行（会切桌面到 800×600）就看不到任何覆盖层。所以先把游戏改成窗口（本体在 `G:\SWAT 4\Content\System\`，资料片在 `G:\SWAT 4\ContentExpansion\System\`）：
+覆盖层是 Layered 窗口，要靠桌面合成才能显示。SWAT 4 若以独占全屏运行（会切桌面到 800×600）就看不到任何覆盖层。
+
+**推荐：一键无边框全屏（1920×1080，非独占）** —— 双击 `launcher\无边框全屏启动.bat`，菜单选 `1` 本体 / `2` 资料片（或命令行 `powershell -NoProfile -ExecutionPolicy Bypass -File launcher\无边框全屏启动.ps1 base|exp`）：
+自动把游戏 ini 改成 1920×1080 窗口化（`StartupFullscreen=False`、`;Suppress=WindowedMode`、`XPos/YPos=0`、首次改前备份 `.bak_bfs`）、**资料片自动从本体复制 dgVoodoo2 三件套**（资料片窗口化走系统 d3d9 会白屏，补 dgVoodoo2 后正常）、以 `-windowed -nointro` 启动并把窗口压成无边框（WS_POPUP，`0x94000000`）钉在 ≥1920×1080 的显示器左上角。详见 `launcher/README.md`。
+
+手动改法（800×600 小窗口也能用）：
 
 1. **本体** `Swat4.ini`：把 `Suppress=WindowedMode` 改成 `;Suppress=WindowedMode`；`StartupFullscreen=False`；`WindowedViewportX=800`、`WindowedViewportY=600`；`WindowedViewportXPos=0`、`WindowedViewportYPos=0`。`dgVoodoo.conf`：`FullScreenMode = false`，`WindowedAttributes = borderless,alwaysontop`（可选）。
-2. **资料片** `Swat4X.ini`：同样改 `;Suppress=WindowedMode`、`StartupFullscreen=False`、`WindowedViewportX/Y=800/600`、`WindowedViewportXPos/YPos=0`（资料片目录没有 dgVoodoo 三个文件，不需要改它）。
+2. **资料片** `Swat4X.ini`：同样改 `;Suppress=WindowedMode`、`StartupFullscreen=False`、`WindowedViewportX/Y=800/600`、`WindowedViewportXPos/YPos=0`；资料片目录没有 dgVoodoo 三件套时窗口化会白屏，需从本体 `Content\System\` 复制 `D3D9.dll` / `D3DImm.dll` / `dgVoodoo.conf` 过去（`launcher` 脚本会自动做）。
 3. 或带参数启动：`Swat4.exe -windowed -nointro` / `Swat4X.exe -windowed -nointro`。
 
 进游戏后：主菜单选 **CAREER** → 任务（不要选 TRAINING）→ 运行 `radar-mod\bin\Swat4Radar.exe` 或 `radar-mod\启动雷达.bat`（本体/资料片同一个 exe，自动识别）。
+
+**实测**：本体 1920×1080 无边框（Food Wall Restaurant）与资料片 1920×1080 无边框（FunTime Amusements）下雷达覆盖层均正常（资料片日志 `TARGET Swat4X(资料片) client=7B2E68 gnames=28E358` → `STATUS ok`，`HP 100 敌人 6 人质 8 队友 4 最近敌人 10.6m`）。
 
 ### 截图
 
@@ -85,8 +95,8 @@ CAREER → Food Wall Restaurant（Normal），出生点走廊里 4 名队友近�
 | --- | --- |
 | 游戏版本 | SWAT 4 GOG 黄金版：本体 `Swat4.exe`（2016-12-19 构建）+ 资料片 `Swat4X.exe`（The Stetchkov Syndicate，`ContentExpansion\System\`），两版都支持 |
 | 系统 | Windows 10/11 x64；.NET Framework 4.x（WinForms） |
-| 运行环境 | 雷达覆盖层要求窗口化（或 dgVoodoo2 fake-fullscreen 之类不切分辨率的窗口）；CE 修改器不要求 |
-| 游戏目录 | 本体 `G:\SWAT 4\Content\System\`（`Swat4.exe`、`Engine.dll`、`Core.dll`、dgVoodoo2 的 `D3D9.dll` / `D3DImm.dll` / `dgVoodoo.conf`）；资料片 `G:\SWAT 4\ContentExpansion\System\`（`Swat4X.exe`、自己的 `Engine.dll` / `Core.dll`、`Swat4X.ini`） |
+| 运行环境 | 雷达覆盖层要求窗口化或非独占无边框全屏窗口（`launcher\无边框全屏启动.bat` 一键达成，1920×1080，非独占）；CE 修改器不要求 |
+| 游戏目录 | 本体 `G:\SWAT 4\Content\System\`（`Swat4.exe`、`Engine.dll`、`Core.dll`、dgVoodoo2 的 `D3D9.dll` / `D3DImm.dll` / `dgVoodoo.conf`）；资料片 `G:\SWAT 4\ContentExpansion\System\`（`Swat4X.exe`、自己的 `Engine.dll` / `Core.dll`、`Swat4X.ini`；窗口化需从本体复制 dgVoodoo2 三件套，`launcher` 脚本会自动复制） |
 
 ## 许可协议
 

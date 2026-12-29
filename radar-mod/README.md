@@ -47,7 +47,9 @@ SWAT 4 雷达Mod\
 
 覆盖层是 Layered 窗口，依赖桌面合成（DWM）。SWAT 4（本体与资料片）一旦走独占全屏（会切桌面分辨率到 800×600），DWM 合成被绕过，**任何外部覆盖层都画不出来**（实测：同一会话里最小化游戏后 Layered 窗口立刻可见，游戏全屏时不可见）。
 
-因此要用本雷达，先把游戏改成窗口模式。**本体**（GOG 版自带 dgVoodoo2，文件在 `G:\SWAT 4\Content\System\`）：
+**最省事：用仓库根目录的 `launcher\无边框全屏启动.bat`**（`1` 本体 / `2` 资料片）——把游戏改成 **1920×1080 无边框窗口（非独占全屏）**，只选 ≥1920×1080 的显示器，资料片自动补 dgVoodoo2。下面的手动改法（800×600 小窗口）仍然有效。
+
+手动改法。**本体**（GOG 版自带 dgVoodoo2，文件在 `G:\SWAT 4\Content\System\`）：
 
 1. **`Swat4.ini`**
    - 把 `Suppress=WindowedMode` 前面加 `;` 注释掉（这一行就是「拒绝窗口模式」的开关，见 SWAT 4 wiki）；
@@ -60,7 +62,7 @@ SWAT 4 雷达Mod\
    - `[GeneralExt] WindowedAttributes` 留空也行，就是个 800×600 的带框窗口。
 3. 或直接带启动参数：`Swat4.exe -windowed -nointro`（`-nointro` 跳过片头）。
 
-**资料片**（`G:\SWAT 4\ContentExpansion\System\`，没有 dgVoodoo 三个文件，用自己的 `Swat4X.ini`，首次启动后生成）：
+**资料片**（`G:\SWAT 4\ContentExpansion\System\`，用自己的 `Swat4X.ini`，首次启动后生成；**窗口化必须在目录里放 dgVoodoo2 的 `D3D9.dll` / `D3DImm.dll` / `dgVoodoo.conf`，从本体 `Content\System\` 复制**——没有这三个文件时资料片窗口化会白屏、卡在加载完 `swat_splashscene` 后不进主菜单，而独占全屏反而正常）：
 
 1. **`Swat4X.ini`**
    - 把 `Suppress=WindowedMode` 前面加 `;` 注释掉；
@@ -70,6 +72,14 @@ SWAT 4 雷达Mod\
 2. 或直接带启动参数：`Swat4X.exe -windowed -nointro`。
 
 实测（本机 3840×2160@150%，即逻辑 2560×1440）：按上面配好后桌面保持 2560×1440，游戏窗口为 800×600 物理像素的窗口，雷达覆盖层正常显示、F8 可开关。（改之前：`Suppress=WindowedMode` 没注释时，即使 `FullScreenMode=false` + `StartupFullscreen=False`，游戏仍然会切 800×600 全屏。）
+
+**无边框全屏实测（2026-12-29 ～ 12-30，`launcher\无边框全屏启动.ps1`，非独占 1920×1080）**：
+
+| 版本 | 结果 |
+| --- | --- |
+| 本体 `Swat4.exe` | ✅ 窗口 `(0,0)-(1920,1080)` style `0x94000000`，Food Wall Restaurant 任务中雷达正常（菱形 + 边缘箭头） |
+| 资料片 `Swat4X.exe`（补 dgVoodoo2 后） | ✅ 窗口 `(0,0)-(1920,1080)` style `0x94000000`，FunTime Amusements 任务中雷达正常：日志 `TARGET Swat4X(资料片) client=7B2E68 gnames=28E358` → `STATUS ok`，画面 `HP 100 敌人 6 人质 8 队友 4 最近敌人 10.6m` |
+| 资料片（补 dgVoodoo2 前） | ❌ 窗口化白屏（1152×648 / 800×600 / 1920×1080、带不带无边框一样）；补 `D3D9.dll`/`D3DImm.dll`/`dgVoodoo.conf` 后正常 |
 
 ## 使用
 
