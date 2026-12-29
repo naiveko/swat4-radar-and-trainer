@@ -1,9 +1,10 @@
-// SWAT 4 雷达 Mod v1.0.0 —— 外部只读透明覆盖层
-// 只读 Swat4.exe（GOG 黄金版，32 位 UE2 引擎）的内存：
-//   engine.dll+0x797FF8 (__Client) → +0xB4 (Viewport) → +0x30 (SwatGamePlayerController)
-//     → +0x398 (Controller.Pawn = SwatPlayer)
-//   Pawn+0xB0 (Actor.Level) → Level+0x2C (ULevel.Actors TArray) → 逐个 Actor 的 Class 名字
-//   类名 = Class+0x20 (FName) → core.dll+0x28C2C0 (GNames TArray) → UTF-16LE 字符串
+// SWAT 4 雷达 Mod v1.1.0 —— 外部只读透明覆盖层（本体 Swat4.exe + 资料片 Swat4X.exe 双版本）
+// 只读 Swat4.exe / Swat4X.exe（GOG 黄金版，32 位 UE2 引擎）的内存：
+//   本体：engine.dll+0x797FF8、core.dll+0x28C2C0(GNames)
+//   资料片：engine.dll+0x7B2E68、core.dll+0x28E358(GNames)  —— 其余字段偏移两版相同
+//   静态链：Client → +0xB4 (Viewport) → +0x30 (PlayerController) → +0x398 (Pawn)
+//   Pawn+0xB0 → Level+0x2C (ULevel.Actors TArray) → 逐个 Actor 的 Class 名字
+//   类名 = Class+0x20 (FName) → GNames TArray → UTF-16LE 字符串
 // 识别 SwatEnemy（敌人）、SwatHostage（人质）、OfficerRedOne/RedTwo/BlueOne/BlueTwo（队友）。
 // 不注入 DLL、不写游戏内存、不改游戏文件。F8 开关覆盖层，F9 只保留最近的存活敌人。
 using System;
@@ -95,7 +96,14 @@ namespace Swat4Radar
     internal sealed class RadarForm : Form
     {
         // ---- engine.dll 静态链（RVA，32 位进程）----
-        const int R_CLIENT = 0x797FF8;
+        // 本体 Swat4.exe 与资料片 Swat4X.exe 的 engine.dll / core.dll 是两次不同构建，仅这两处模块全局偏移不同：
+        //   engine.dll 指向 Client 的全局：本体 0x797FF8 / 资料片 0x7B2E68
+        //   core.dll GNames：本体 0x28C2C0 / 资料片 0x28E358
+        int rClient = 0x797FF8;             // 运行时按进程自动切换
+        int rGNames = 0x28C2C0;
+        bool isExpansion = false;
+        const int R_CLIENT_BASE = 0x797FF8, R_GNAMES_BASE = 0x28C2C0;
+        const int R_CLIENT_EXP = 0x7B2E68, R_GNAMES_EXP = 0x28E358;
         const int R_VP = 0xB4;
         const int R_CTRL = 0x30;
         const int R_PAWN = 0x398;
@@ -110,7 +118,6 @@ namespace Swat4Radar
         const int R_CLASS_FNAME = 0x20;    // UClass 的 FName 索引
         const int R_LEVEL_ACTORS = 0x2C;   // ULevel.Actors TArray { data, num, max }
         const int R_PC_FOV = 0x3A4;        // PlayerController.FovAngle (float)
-        const int R_CORE_GNAMES = 0x28C2C0; // core.dll GNames TArray { data, num, max }
 
         const float HEAD_OFFSET = 68.0f;   // 头顶相对脚底的高度（CollisionHeight=68）
 
@@ -266,7 +273,12 @@ namespace Swat4Radar
         bool EnsureGame()
         {
             if (gameHwnd != IntPtr.Zero && Native.IsWindow(gameHwnd)) { }
-            else gameHwnd = Native.FindWindow("Swat4UnrealWWindowsViewportWindow", null);
+            else
+            {
+                // 本体窗口类 Swat4UnrealWWindowsViewportWindow；资料片窗口类 Swat4XUnrealWWindowsViewportWindow
+                gameHwnd = Native.FindWindow("Swat4UnrealWWindowsViewportWindow", null);
+                if (gameHwnd == IntPtr.Zero) gameHwnd = Native.FindWindow("Swat4XUnrealWWindowsViewportWindow", null);
+            }
             if (gameHwnd == IntPtr.Zero) { dataOk = false; SetStatus("等待 SWAT 4 窗口"); return false; }
 
             uint p = 0;
@@ -295,6 +307,7 @@ namespace Swat4Radar
         {
             IntPtr snap = Native.CreateToolhelp32Snapshot(0x08 | 0x10, p); // TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32
             if (snap == IntPtr.Zero || snap == new IntPtr(-1)) { Log("SNAP ERR " + Marshal.GetLastWin32Error()); return; }
+            isExpansion = false;
             try
             {
                 Native.MODULEENTRY32W me = new Native.MODULEENTRY32W();
@@ -306,11 +319,16 @@ namespace Swat4Radar
                         string mn = (me.szModule ?? "").ToLowerInvariant();
                         if (mn == "engine.dll") engineBase = me.modBaseAddr.ToInt64();
                         else if (mn == "core.dll") coreBase = me.modBaseAddr.ToInt64();
+                        else if (mn == "swat4x.exe") isExpansion = true;
+                        else if (mn == "swat4.exe") isExpansion = false;
                     } while (Native.Module32NextW(snap, ref me));
                 }
                 else Log("MODULE32 ERR " + Marshal.GetLastWin32Error());
             }
             finally { Native.CloseHandle(snap); }
+            rClient = isExpansion ? R_CLIENT_EXP : R_CLIENT_BASE;
+            rGNames = isExpansion ? R_GNAMES_EXP : R_GNAMES_BASE;
+            Log("TARGET " + (isExpansion ? "Swat4X(资料片)" : "Swat4(本体)") + " client=" + rClient.ToString("X") + " gnames=" + rGNames.ToString("X"));
         }
 
         bool ReadMem(long addr, byte[] buf)
@@ -330,7 +348,7 @@ namespace Swat4Radar
             if (!nameByIdx.TryGetValue(idx, out s))
             {
                 s = null;
-                uint namesData = U32(coreBase + R_CORE_GNAMES);
+                uint namesData = U32(coreBase + rGNames);
                 if (namesData != 0)
                 {
                     uint ent = U32((long)namesData + (long)idx * 4);
@@ -382,7 +400,7 @@ namespace Swat4Radar
         bool ReadPlayer()
         {
             if (engineBase == 0) return false;
-            uint cli = U32(engineBase + R_CLIENT); if (cli == 0) { SetStatus("主菜单 / 未进入任务"); return false; }
+            uint cli = U32(engineBase + rClient); if (cli == 0) { SetStatus("主菜单 / 未进入任务"); return false; }
             uint vp = U32((long)cli + R_VP); if (vp == 0) { SetStatus("未找到 Viewport"); return false; }
             uint pc = U32((long)vp + R_CTRL); if (pc == 0) { SetStatus("未找到 PlayerController"); return false; }
             uint pawn = U32((long)pc + R_PAWN); if (pawn == 0) { SetStatus("未找到玩家 Pawn"); return false; }

@@ -3,7 +3,7 @@
   <CheatEntries>
     <CheatEntry>
       <ID>0</ID>
-      <Description>"SWAT 4 修改器 v1.1.1（GOG 黄金版本体 Swat4.exe · 单机任务）"</Description>
+      <Description>"SWAT 4 修改器 v1.2.0（GOG 黄金版本体 Swat4.exe + 资料片 Swat4X.exe · 单机任务）"</Description>
       <GroupHeader>1</GroupHeader>
       <CheatEntries>
         <CheatEntry>
@@ -22,25 +22,25 @@ if SWAT4X == nil then SWAT4X = {} end
 local S = SWAT4X
 if not S.boot then
   S.boot = true
-  S.OFF_CLIENT = 0x797FF8
+  S.PROFILES = {
+    base = { OFF_CLIENT = 0x797FF8, OFF_GNAMES = 0x28C2C0, OFF_GOBJ = 0x294354,
+             OFF_LOADOUT = 0x894, OFF_POCKETS = 0x414, OFF_BOOLFIELD = 0x3F4, OFF_AMMO = 0x41C,
+             OFF_CLIPARR = 0x3D8, OFF_CURCLIP = 0x400, OFF_RB_CUR = 0x3D4, OFF_RB_RES = 0x3D8, OFF_MAGSIZE = 0x570 },
+    exp = { OFF_CLIENT = 0x7B2E68, OFF_GNAMES = 0x28E358, OFF_GOBJ = 0x2963EC,
+            OFF_LOADOUT = 0x898, OFF_POCKETS = 0x42C, OFF_BOOLFIELD = 0x418, OFF_AMMO = 0x448,
+            OFF_CLIPARR = 0x3DC, OFF_CURCLIP = 0x404, OFF_RB_CUR = 0x3D8, OFF_RB_RES = 0x3DC, OFF_MAGSIZE = 0x5A4 },
+  }
   S.OFF_VP = 0xB4
   S.OFF_CTRL = 0x30
   S.OFF_PAWN = 0x398
   S.OFF_HP = 0x4FC
   S.OFF_FOV = 0x3A4
   S.OFF_ACTIVE = 0x63C
-  S.OFF_LOADOUT = 0x894
-  S.OFF_POCKETS = 0x414
-  S.OFF_BOOLFIELD = 0x3F4
-  S.NPOCKETS = 24
-  S.OFF_AMMO = 0x41C
   S.OFF_CLIPSIZE = 0x3CC
-  S.OFF_CLIPARR = 0x3D8
-  S.OFF_CURCLIP = 0x400
-  S.OFF_RB_CUR = 0x3D4
-  S.OFF_RB_RES = 0x3D8
-  S.OFF_MAGSIZE = 0x570
+  S.NPOCKETS = 24
   S.NCLIPS = 10
+  S.P = nil
+  S.pid = 0
   S.cls = {}
   S.itemClass = {}
   S.otag = {}
@@ -50,16 +50,44 @@ if not S.boot then
   S.lastScan = 0
   S.scanning = false
 
+  function S.detect()
+    local pid = getOpenedProcessID()
+    if pid == 0 then return false end
+    local prof = nil
+    local ok, mods = pcall(enumModules)
+    if ok and mods then
+      for i = 1, #mods do
+        local nm = mods[i].Name and string.lower(mods[i].Name) or ''
+        if nm == 'swat4x.exe' then prof = S.PROFILES.exp; break end
+        if nm == 'swat4.exe' then prof = S.PROFILES.base; break end
+      end
+    end
+    if not prof then return false end
+    S.P = prof
+    S.pid = pid
+    for k, v in pairs(prof) do S[k] = v end
+    S.cls = {}
+    S.itemClass = {}
+    S.oclass = {}
+    S.otag = {}
+    return true
+  end
+
   function S.init()
-    if getOpenedProcessID() ~= 0 then return true end
-    if openProcess("Swat4.exe") then return true end
+    local pid = getOpenedProcessID()
+    if pid ~= 0 and S.P and S.pid == pid then return true end
+    if pid ~= 0 and S.detect() then return true end
+    local ok1, r1 = pcall(openProcess, "Swat4.exe")
+    if ok1 and r1 and S.detect() then return true end
+    local ok2, r2 = pcall(openProcess, "Swat4X.exe")
+    if ok2 and r2 and S.detect() then return true end
     return false
   end
 
   function S.fname(fv)
     local core = getAddressSafe("core.dll")
     if not core or core == 0 or not fv then return nil end
-    local data = readPointer(core + 0x28C2C0)
+    local data = readPointer(core + S.OFF_GNAMES)
     if not data or data == 0 then return nil end
     local ent = readPointer(data + (fv % 65536) * 4)
     if not ent or ent == 0 then return nil end
@@ -204,8 +232,8 @@ if not S.boot then
     S.scanning = true
     local found = {}
     local core = getAddressSafe("core.dll")
-    local data = core and readPointer(core + 0x294354) or nil
-    local num = core and readInteger(core + 0x294358) or nil
+    local data = core and readPointer(core + S.OFF_GOBJ) or nil
+    local num = core and readInteger(core + S.OFF_GOBJ + 4) or nil
     if data and data ~= 0 and num and num &gt; 0 and num &lt;= 600000 then
       local tagOf = S.otag
       for i = 0, num - 1 do
@@ -317,7 +345,7 @@ if not S.boot then
 end
 
 local S = SWAT4X
-if not S.init() then error("无法打开 Swat4.exe（请先启动游戏并进入任务）") end
+if not S.init() then error("无法打开 Swat4.exe / Swat4X.exe（请先启动游戏并进入任务）") end
 local pc, pawn = S.chain()
 if not pawn then error("未找到玩家角色：请先进入任务（主菜单 → CAREER）再激活") end
 local hp = readInteger(pawn + S.OFF_HP)
@@ -372,25 +400,25 @@ if SWAT4X == nil then SWAT4X = {} end
 local S = SWAT4X
 if not S.boot then
   S.boot = true
-  S.OFF_CLIENT = 0x797FF8
+  S.PROFILES = {
+    base = { OFF_CLIENT = 0x797FF8, OFF_GNAMES = 0x28C2C0, OFF_GOBJ = 0x294354,
+             OFF_LOADOUT = 0x894, OFF_POCKETS = 0x414, OFF_BOOLFIELD = 0x3F4, OFF_AMMO = 0x41C,
+             OFF_CLIPARR = 0x3D8, OFF_CURCLIP = 0x400, OFF_RB_CUR = 0x3D4, OFF_RB_RES = 0x3D8, OFF_MAGSIZE = 0x570 },
+    exp = { OFF_CLIENT = 0x7B2E68, OFF_GNAMES = 0x28E358, OFF_GOBJ = 0x2963EC,
+            OFF_LOADOUT = 0x898, OFF_POCKETS = 0x42C, OFF_BOOLFIELD = 0x418, OFF_AMMO = 0x448,
+            OFF_CLIPARR = 0x3DC, OFF_CURCLIP = 0x404, OFF_RB_CUR = 0x3D8, OFF_RB_RES = 0x3DC, OFF_MAGSIZE = 0x5A4 },
+  }
   S.OFF_VP = 0xB4
   S.OFF_CTRL = 0x30
   S.OFF_PAWN = 0x398
   S.OFF_HP = 0x4FC
   S.OFF_FOV = 0x3A4
   S.OFF_ACTIVE = 0x63C
-  S.OFF_LOADOUT = 0x894
-  S.OFF_POCKETS = 0x414
-  S.OFF_BOOLFIELD = 0x3F4
-  S.NPOCKETS = 24
-  S.OFF_AMMO = 0x41C
   S.OFF_CLIPSIZE = 0x3CC
-  S.OFF_CLIPARR = 0x3D8
-  S.OFF_CURCLIP = 0x400
-  S.OFF_RB_CUR = 0x3D4
-  S.OFF_RB_RES = 0x3D8
-  S.OFF_MAGSIZE = 0x570
+  S.NPOCKETS = 24
   S.NCLIPS = 10
+  S.P = nil
+  S.pid = 0
   S.cls = {}
   S.itemClass = {}
   S.otag = {}
@@ -400,16 +428,44 @@ if not S.boot then
   S.lastScan = 0
   S.scanning = false
 
+  function S.detect()
+    local pid = getOpenedProcessID()
+    if pid == 0 then return false end
+    local prof = nil
+    local ok, mods = pcall(enumModules)
+    if ok and mods then
+      for i = 1, #mods do
+        local nm = mods[i].Name and string.lower(mods[i].Name) or ''
+        if nm == 'swat4x.exe' then prof = S.PROFILES.exp; break end
+        if nm == 'swat4.exe' then prof = S.PROFILES.base; break end
+      end
+    end
+    if not prof then return false end
+    S.P = prof
+    S.pid = pid
+    for k, v in pairs(prof) do S[k] = v end
+    S.cls = {}
+    S.itemClass = {}
+    S.oclass = {}
+    S.otag = {}
+    return true
+  end
+
   function S.init()
-    if getOpenedProcessID() ~= 0 then return true end
-    if openProcess("Swat4.exe") then return true end
+    local pid = getOpenedProcessID()
+    if pid ~= 0 and S.P and S.pid == pid then return true end
+    if pid ~= 0 and S.detect() then return true end
+    local ok1, r1 = pcall(openProcess, "Swat4.exe")
+    if ok1 and r1 and S.detect() then return true end
+    local ok2, r2 = pcall(openProcess, "Swat4X.exe")
+    if ok2 and r2 and S.detect() then return true end
     return false
   end
 
   function S.fname(fv)
     local core = getAddressSafe("core.dll")
     if not core or core == 0 or not fv then return nil end
-    local data = readPointer(core + 0x28C2C0)
+    local data = readPointer(core + S.OFF_GNAMES)
     if not data or data == 0 then return nil end
     local ent = readPointer(data + (fv % 65536) * 4)
     if not ent or ent == 0 then return nil end
@@ -554,8 +610,8 @@ if not S.boot then
     S.scanning = true
     local found = {}
     local core = getAddressSafe("core.dll")
-    local data = core and readPointer(core + 0x294354) or nil
-    local num = core and readInteger(core + 0x294358) or nil
+    local data = core and readPointer(core + S.OFF_GOBJ) or nil
+    local num = core and readInteger(core + S.OFF_GOBJ + 4) or nil
     if data and data ~= 0 and num and num &gt; 0 and num &lt;= 600000 then
       local tagOf = S.otag
       for i = 0, num - 1 do
@@ -667,7 +723,7 @@ if not S.boot then
 end
 
 local S = SWAT4X
-if not S.init() then error("无法打开 Swat4.exe（请先启动游戏并进入任务）") end
+if not S.init() then error("无法打开 Swat4.exe / Swat4X.exe（请先启动游戏并进入任务）") end
 local pc, pawn = S.chain()
 if not pawn then error("未找到玩家角色：请先进入任务（主菜单 → CAREER）再激活") end
 local hp = readInteger(pawn + S.OFF_HP)
@@ -695,25 +751,25 @@ if SWAT4X == nil then SWAT4X = {} end
 local S = SWAT4X
 if not S.boot then
   S.boot = true
-  S.OFF_CLIENT = 0x797FF8
+  S.PROFILES = {
+    base = { OFF_CLIENT = 0x797FF8, OFF_GNAMES = 0x28C2C0, OFF_GOBJ = 0x294354,
+             OFF_LOADOUT = 0x894, OFF_POCKETS = 0x414, OFF_BOOLFIELD = 0x3F4, OFF_AMMO = 0x41C,
+             OFF_CLIPARR = 0x3D8, OFF_CURCLIP = 0x400, OFF_RB_CUR = 0x3D4, OFF_RB_RES = 0x3D8, OFF_MAGSIZE = 0x570 },
+    exp = { OFF_CLIENT = 0x7B2E68, OFF_GNAMES = 0x28E358, OFF_GOBJ = 0x2963EC,
+            OFF_LOADOUT = 0x898, OFF_POCKETS = 0x42C, OFF_BOOLFIELD = 0x418, OFF_AMMO = 0x448,
+            OFF_CLIPARR = 0x3DC, OFF_CURCLIP = 0x404, OFF_RB_CUR = 0x3D8, OFF_RB_RES = 0x3DC, OFF_MAGSIZE = 0x5A4 },
+  }
   S.OFF_VP = 0xB4
   S.OFF_CTRL = 0x30
   S.OFF_PAWN = 0x398
   S.OFF_HP = 0x4FC
   S.OFF_FOV = 0x3A4
   S.OFF_ACTIVE = 0x63C
-  S.OFF_LOADOUT = 0x894
-  S.OFF_POCKETS = 0x414
-  S.OFF_BOOLFIELD = 0x3F4
-  S.NPOCKETS = 24
-  S.OFF_AMMO = 0x41C
   S.OFF_CLIPSIZE = 0x3CC
-  S.OFF_CLIPARR = 0x3D8
-  S.OFF_CURCLIP = 0x400
-  S.OFF_RB_CUR = 0x3D4
-  S.OFF_RB_RES = 0x3D8
-  S.OFF_MAGSIZE = 0x570
+  S.NPOCKETS = 24
   S.NCLIPS = 10
+  S.P = nil
+  S.pid = 0
   S.cls = {}
   S.itemClass = {}
   S.otag = {}
@@ -723,16 +779,44 @@ if not S.boot then
   S.lastScan = 0
   S.scanning = false
 
+  function S.detect()
+    local pid = getOpenedProcessID()
+    if pid == 0 then return false end
+    local prof = nil
+    local ok, mods = pcall(enumModules)
+    if ok and mods then
+      for i = 1, #mods do
+        local nm = mods[i].Name and string.lower(mods[i].Name) or ''
+        if nm == 'swat4x.exe' then prof = S.PROFILES.exp; break end
+        if nm == 'swat4.exe' then prof = S.PROFILES.base; break end
+      end
+    end
+    if not prof then return false end
+    S.P = prof
+    S.pid = pid
+    for k, v in pairs(prof) do S[k] = v end
+    S.cls = {}
+    S.itemClass = {}
+    S.oclass = {}
+    S.otag = {}
+    return true
+  end
+
   function S.init()
-    if getOpenedProcessID() ~= 0 then return true end
-    if openProcess("Swat4.exe") then return true end
+    local pid = getOpenedProcessID()
+    if pid ~= 0 and S.P and S.pid == pid then return true end
+    if pid ~= 0 and S.detect() then return true end
+    local ok1, r1 = pcall(openProcess, "Swat4.exe")
+    if ok1 and r1 and S.detect() then return true end
+    local ok2, r2 = pcall(openProcess, "Swat4X.exe")
+    if ok2 and r2 and S.detect() then return true end
     return false
   end
 
   function S.fname(fv)
     local core = getAddressSafe("core.dll")
     if not core or core == 0 or not fv then return nil end
-    local data = readPointer(core + 0x28C2C0)
+    local data = readPointer(core + S.OFF_GNAMES)
     if not data or data == 0 then return nil end
     local ent = readPointer(data + (fv % 65536) * 4)
     if not ent or ent == 0 then return nil end
@@ -877,8 +961,8 @@ if not S.boot then
     S.scanning = true
     local found = {}
     local core = getAddressSafe("core.dll")
-    local data = core and readPointer(core + 0x294354) or nil
-    local num = core and readInteger(core + 0x294358) or nil
+    local data = core and readPointer(core + S.OFF_GOBJ) or nil
+    local num = core and readInteger(core + S.OFF_GOBJ + 4) or nil
     if data and data ~= 0 and num and num &gt; 0 and num &lt;= 600000 then
       local tagOf = S.otag
       for i = 0, num - 1 do
@@ -990,7 +1074,7 @@ if not S.boot then
 end
 
 local S = SWAT4X
-if not S.init() then error("无法打开 Swat4.exe（请先启动游戏并进入任务）") end
+if not S.init() then error("无法打开 Swat4.exe / Swat4X.exe（请先启动游戏并进入任务）") end
 local pc, pawn = S.chain()
 if not pawn then error("未找到玩家角色：请先进入任务（主菜单 → CAREER）再激活") end
 local hp = readInteger(pawn + S.OFF_HP)
@@ -1019,25 +1103,25 @@ if SWAT4X == nil then SWAT4X = {} end
 local S = SWAT4X
 if not S.boot then
   S.boot = true
-  S.OFF_CLIENT = 0x797FF8
+  S.PROFILES = {
+    base = { OFF_CLIENT = 0x797FF8, OFF_GNAMES = 0x28C2C0, OFF_GOBJ = 0x294354,
+             OFF_LOADOUT = 0x894, OFF_POCKETS = 0x414, OFF_BOOLFIELD = 0x3F4, OFF_AMMO = 0x41C,
+             OFF_CLIPARR = 0x3D8, OFF_CURCLIP = 0x400, OFF_RB_CUR = 0x3D4, OFF_RB_RES = 0x3D8, OFF_MAGSIZE = 0x570 },
+    exp = { OFF_CLIENT = 0x7B2E68, OFF_GNAMES = 0x28E358, OFF_GOBJ = 0x2963EC,
+            OFF_LOADOUT = 0x898, OFF_POCKETS = 0x42C, OFF_BOOLFIELD = 0x418, OFF_AMMO = 0x448,
+            OFF_CLIPARR = 0x3DC, OFF_CURCLIP = 0x404, OFF_RB_CUR = 0x3D8, OFF_RB_RES = 0x3DC, OFF_MAGSIZE = 0x5A4 },
+  }
   S.OFF_VP = 0xB4
   S.OFF_CTRL = 0x30
   S.OFF_PAWN = 0x398
   S.OFF_HP = 0x4FC
   S.OFF_FOV = 0x3A4
   S.OFF_ACTIVE = 0x63C
-  S.OFF_LOADOUT = 0x894
-  S.OFF_POCKETS = 0x414
-  S.OFF_BOOLFIELD = 0x3F4
-  S.NPOCKETS = 24
-  S.OFF_AMMO = 0x41C
   S.OFF_CLIPSIZE = 0x3CC
-  S.OFF_CLIPARR = 0x3D8
-  S.OFF_CURCLIP = 0x400
-  S.OFF_RB_CUR = 0x3D4
-  S.OFF_RB_RES = 0x3D8
-  S.OFF_MAGSIZE = 0x570
+  S.NPOCKETS = 24
   S.NCLIPS = 10
+  S.P = nil
+  S.pid = 0
   S.cls = {}
   S.itemClass = {}
   S.otag = {}
@@ -1047,16 +1131,44 @@ if not S.boot then
   S.lastScan = 0
   S.scanning = false
 
+  function S.detect()
+    local pid = getOpenedProcessID()
+    if pid == 0 then return false end
+    local prof = nil
+    local ok, mods = pcall(enumModules)
+    if ok and mods then
+      for i = 1, #mods do
+        local nm = mods[i].Name and string.lower(mods[i].Name) or ''
+        if nm == 'swat4x.exe' then prof = S.PROFILES.exp; break end
+        if nm == 'swat4.exe' then prof = S.PROFILES.base; break end
+      end
+    end
+    if not prof then return false end
+    S.P = prof
+    S.pid = pid
+    for k, v in pairs(prof) do S[k] = v end
+    S.cls = {}
+    S.itemClass = {}
+    S.oclass = {}
+    S.otag = {}
+    return true
+  end
+
   function S.init()
-    if getOpenedProcessID() ~= 0 then return true end
-    if openProcess("Swat4.exe") then return true end
+    local pid = getOpenedProcessID()
+    if pid ~= 0 and S.P and S.pid == pid then return true end
+    if pid ~= 0 and S.detect() then return true end
+    local ok1, r1 = pcall(openProcess, "Swat4.exe")
+    if ok1 and r1 and S.detect() then return true end
+    local ok2, r2 = pcall(openProcess, "Swat4X.exe")
+    if ok2 and r2 and S.detect() then return true end
     return false
   end
 
   function S.fname(fv)
     local core = getAddressSafe("core.dll")
     if not core or core == 0 or not fv then return nil end
-    local data = readPointer(core + 0x28C2C0)
+    local data = readPointer(core + S.OFF_GNAMES)
     if not data or data == 0 then return nil end
     local ent = readPointer(data + (fv % 65536) * 4)
     if not ent or ent == 0 then return nil end
@@ -1201,8 +1313,8 @@ if not S.boot then
     S.scanning = true
     local found = {}
     local core = getAddressSafe("core.dll")
-    local data = core and readPointer(core + 0x294354) or nil
-    local num = core and readInteger(core + 0x294358) or nil
+    local data = core and readPointer(core + S.OFF_GOBJ) or nil
+    local num = core and readInteger(core + S.OFF_GOBJ + 4) or nil
     if data and data ~= 0 and num and num &gt; 0 and num &lt;= 600000 then
       local tagOf = S.otag
       for i = 0, num - 1 do
@@ -1314,7 +1426,7 @@ if not S.boot then
 end
 
 local S = SWAT4X
-if not S.init() then error("无法打开 Swat4.exe（请先启动游戏并进入任务）") end
+if not S.init() then error("无法打开 Swat4.exe / Swat4X.exe（请先启动游戏并进入任务）") end
 local pc, pawn = S.chain()
 if not pawn then error("未找到玩家角色：请先进入任务（主菜单 → CAREER）再激活") end
 local hp = readInteger(pawn + S.OFF_HP)
@@ -1344,25 +1456,25 @@ if SWAT4X == nil then SWAT4X = {} end
 local S = SWAT4X
 if not S.boot then
   S.boot = true
-  S.OFF_CLIENT = 0x797FF8
+  S.PROFILES = {
+    base = { OFF_CLIENT = 0x797FF8, OFF_GNAMES = 0x28C2C0, OFF_GOBJ = 0x294354,
+             OFF_LOADOUT = 0x894, OFF_POCKETS = 0x414, OFF_BOOLFIELD = 0x3F4, OFF_AMMO = 0x41C,
+             OFF_CLIPARR = 0x3D8, OFF_CURCLIP = 0x400, OFF_RB_CUR = 0x3D4, OFF_RB_RES = 0x3D8, OFF_MAGSIZE = 0x570 },
+    exp = { OFF_CLIENT = 0x7B2E68, OFF_GNAMES = 0x28E358, OFF_GOBJ = 0x2963EC,
+            OFF_LOADOUT = 0x898, OFF_POCKETS = 0x42C, OFF_BOOLFIELD = 0x418, OFF_AMMO = 0x448,
+            OFF_CLIPARR = 0x3DC, OFF_CURCLIP = 0x404, OFF_RB_CUR = 0x3D8, OFF_RB_RES = 0x3DC, OFF_MAGSIZE = 0x5A4 },
+  }
   S.OFF_VP = 0xB4
   S.OFF_CTRL = 0x30
   S.OFF_PAWN = 0x398
   S.OFF_HP = 0x4FC
   S.OFF_FOV = 0x3A4
   S.OFF_ACTIVE = 0x63C
-  S.OFF_LOADOUT = 0x894
-  S.OFF_POCKETS = 0x414
-  S.OFF_BOOLFIELD = 0x3F4
-  S.NPOCKETS = 24
-  S.OFF_AMMO = 0x41C
   S.OFF_CLIPSIZE = 0x3CC
-  S.OFF_CLIPARR = 0x3D8
-  S.OFF_CURCLIP = 0x400
-  S.OFF_RB_CUR = 0x3D4
-  S.OFF_RB_RES = 0x3D8
-  S.OFF_MAGSIZE = 0x570
+  S.NPOCKETS = 24
   S.NCLIPS = 10
+  S.P = nil
+  S.pid = 0
   S.cls = {}
   S.itemClass = {}
   S.otag = {}
@@ -1372,16 +1484,44 @@ if not S.boot then
   S.lastScan = 0
   S.scanning = false
 
+  function S.detect()
+    local pid = getOpenedProcessID()
+    if pid == 0 then return false end
+    local prof = nil
+    local ok, mods = pcall(enumModules)
+    if ok and mods then
+      for i = 1, #mods do
+        local nm = mods[i].Name and string.lower(mods[i].Name) or ''
+        if nm == 'swat4x.exe' then prof = S.PROFILES.exp; break end
+        if nm == 'swat4.exe' then prof = S.PROFILES.base; break end
+      end
+    end
+    if not prof then return false end
+    S.P = prof
+    S.pid = pid
+    for k, v in pairs(prof) do S[k] = v end
+    S.cls = {}
+    S.itemClass = {}
+    S.oclass = {}
+    S.otag = {}
+    return true
+  end
+
   function S.init()
-    if getOpenedProcessID() ~= 0 then return true end
-    if openProcess("Swat4.exe") then return true end
+    local pid = getOpenedProcessID()
+    if pid ~= 0 and S.P and S.pid == pid then return true end
+    if pid ~= 0 and S.detect() then return true end
+    local ok1, r1 = pcall(openProcess, "Swat4.exe")
+    if ok1 and r1 and S.detect() then return true end
+    local ok2, r2 = pcall(openProcess, "Swat4X.exe")
+    if ok2 and r2 and S.detect() then return true end
     return false
   end
 
   function S.fname(fv)
     local core = getAddressSafe("core.dll")
     if not core or core == 0 or not fv then return nil end
-    local data = readPointer(core + 0x28C2C0)
+    local data = readPointer(core + S.OFF_GNAMES)
     if not data or data == 0 then return nil end
     local ent = readPointer(data + (fv % 65536) * 4)
     if not ent or ent == 0 then return nil end
@@ -1526,8 +1666,8 @@ if not S.boot then
     S.scanning = true
     local found = {}
     local core = getAddressSafe("core.dll")
-    local data = core and readPointer(core + 0x294354) or nil
-    local num = core and readInteger(core + 0x294358) or nil
+    local data = core and readPointer(core + S.OFF_GOBJ) or nil
+    local num = core and readInteger(core + S.OFF_GOBJ + 4) or nil
     if data and data ~= 0 and num and num &gt; 0 and num &lt;= 600000 then
       local tagOf = S.otag
       for i = 0, num - 1 do
@@ -1639,7 +1779,7 @@ if not S.boot then
 end
 
 local S = SWAT4X
-if not S.init() then error("无法打开 Swat4.exe（请先启动游戏并进入任务）") end
+if not S.init() then error("无法打开 Swat4.exe / Swat4X.exe（请先启动游戏并进入任务）") end
 local pc, pawn = S.chain()
 if not pawn then error("未找到玩家角色：请先进入任务（主菜单 → CAREER）再激活") end
 local hp = readInteger(pawn + S.OFF_HP)

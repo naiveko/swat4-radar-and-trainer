@@ -1,9 +1,14 @@
 # SWAT 4 雷达 Mod 与 Cheat Engine 修改器
 
-SWAT 4（GOG 黄金版，`Swat4.exe`，32 位 Unreal Engine 2）的两个单机工具：
+SWAT 4（GOG 黄金版，32 位 Unreal Engine 2）的两个单机工具，**同一份产物同时支持本体与资料片**：
 
-- **外部雷达 Mod**：C# WinForms 透明置顶覆盖层，按世界坐标实时标出敌人（红）、人质（绿）、SWAT 队友（蓝）：屏内画头顶菱形 + 名字 + 距离，屏外贴左右边缘画方向箭头；F8 开/关，F9 只留最近敌人。只读 `PROCESS_VM_READ`，不注入 DLL、不改游戏内存、不改游戏文件。**无圆形雷达盘**。
-- **Cheat Engine 修改器**：CE 7.6 `.CT` 表，`engine.dll+0x797FF8 → +0xB4 → +0x30 → +0x398` 基址链；一键 = 无限生命（玩家）+ 无限弹药（当前武器）+ 队友锁血（4 名 SWAT 队员）+ 无限道具（投掷物 / C2 破门炸药 / 开锁器 / 破门楔 / 手铐 / 胡椒喷雾等可用标志位与弹数写回）。另含只读状态显示：玩家生命值、当前弹匣剩余、弹匣容量。
+- **本体** `Swat4.exe`（`Content\System\`）
+- **资料片** `Swat4X.exe`（SWAT 4: The Stetchkov Syndicate，`ContentExpansion\System\`）
+
+两个工具：
+
+- **外部雷达 Mod v1.1.0**：C# WinForms 透明置顶覆盖层，按世界坐标实时标出敌人（红）、人质（绿）、SWAT 队友（蓝）：屏内画头顶菱形 + 名字 + 距离，屏外贴左右边缘画方向箭头；F8 开/关，F9 只留最近敌人。只读 `PROCESS_VM_READ`，不注入 DLL、不改游戏内存、不改游戏文件。**无圆形雷达盘**。按窗口类名（`Swat4UnrealWWindowsViewportWindow` / `Swat4XUnrealWWindowsViewportWindow`）+ 进程模块名自动选偏移集。
+- **Cheat Engine 修改器 v1.2.0**：CE 7.6 `.CT` 表，双版本自动识别：本体走 `engine.dll+0x797FF8 → +0xB4 → +0x30 → +0x398`，资料片走 `engine.dll+0x7B2E68 → +0xB4 → +0x30 → +0x398`；一键 = 无限生命（玩家）+ 无限弹药（当前武器）+ 队友锁血（4 名 SWAT 队员）+ 无限道具（投掷物 / C2 破门炸药 / 开锁器 / 破门楔 / 手铐 / 胡椒喷雾等可用标志位与弹数写回）。另含只读状态显示：玩家生命值、当前弹匣剩余、弹匣容量。
 
 > 仅用于单人离线游戏与学习交流，请自备正版游戏。本仓库不包含游戏本体或任何游戏资源文件。本项目与游戏开发商、发行商无关联。
 
@@ -12,12 +17,13 @@ SWAT 4（GOG 黄金版，`Swat4.exe`，32 位 Unreal Engine 2）的两个单机�
 | 路径 | 内容 |
 | --- | --- |
 | `radar-mod/` | 外部雷达 Mod：C# 源码、编译脚本、可执行文件、启动脚本、配置与详细说明 |
-| `radar-mod/bin/Swat4Radar.exe` | 雷达 Mod 可执行文件（.NET Framework 4.x / WinForms，无需额外运行库） |
+| `radar-mod/bin/Swat4Radar.exe` | 雷达 Mod 可执行文件（.NET Framework 4.x / WinForms，无需额外运行库；本体 + 资料片通用） |
 | `radar-mod/bin/Swat4Radar.ini` | 默认配置（Range / Fov / MaxMarkers / ToggleKey=F8 / ModeKey=F9 / ShowDistance / ShowOfficers / ShowHostages / UnitsPerMeter / Log） |
-| `radar-mod/README.md` | 内存依据、分类规则、投影公式、运行前提（必须窗口模式跑游戏）、配置项、实机验证记录与已知限制 |
-| `cheat-table/SWAT 4 修改器.CT` | Cheat Engine 7.6 修改表（v1.1.1） |
-| `cheat-table/启动游戏并加载修改器.bat` | 未检测到 `Swat4.exe` 时先启动游戏，再启动 CE 并加载本表 |
-| `cheat-table/使用说明.md` | 修改器功能、基址链与偏移表、一键脚本逻辑、CE 内实测记录与未验证项 |
+| `radar-mod/README.md` | 内存依据（含两版偏移）、分类规则、投影公式、运行前提（两版都要窗口模式）、配置项、实机验证记录与已知限制 |
+| `cheat-table/SWAT 4 修改器.CT` | Cheat Engine 7.6 修改表（v1.2.0，本体 + 资料片通用，运行期按进程自动选偏移集） |
+| `cheat-table/启动游戏并加载修改器.bat` | 未检测到 `Swat4.exe` 时先启动本体，再启动 CE 并加载本表 |
+| `cheat-table/启动资料片并加载修改器.bat` | 同上，启动的是 `ContentExpansion\System\Swat4X.exe` |
+| `cheat-table/使用说明.md` | 修改器功能、两版偏移对照表、一键脚本逻辑、CE 内实测记录（本体 + 资料片）与未验证项 |
 | `LICENSE` | GNU GPL-3.0 |
 
 ## 雷达 Mod
@@ -33,13 +39,13 @@ SWAT 4（GOG 黄金版，`Swat4.exe`，32 位 Unreal Engine 2）的两个单机�
 
 ### 使用（重要：游戏必须窗口化）
 
-覆盖层是 Layered 窗口，要靠桌面合成才能显示。SWAT 4 若以独占全屏运行（会切桌面到 800×600）就看不到任何覆盖层。所以先把游戏改成窗口：
+覆盖层是 Layered 窗口，要靠桌面合成才能显示。SWAT 4 若以独占全屏运行（会切桌面到 800×600）就看不到任何覆盖层。所以先把游戏改成窗口（本体在 `G:\SWAT 4\Content\System\`，资料片在 `G:\SWAT 4\ContentExpansion\System\`）：
 
-1. `G:\SWAT 4\Content\System\Swat4.ini`：把 `Suppress=WindowedMode` 改成 `;Suppress=WindowedMode`；`StartupFullscreen=False`；`WindowedViewportX=800`、`WindowedViewportY=600`；`WindowedViewportXPos=0`、`WindowedViewportYPos=0`。
-2. `G:\SWAT 4\Content\System\dgVoodoo.conf`：`FullScreenMode = false`，`WindowedAttributes = borderless,alwaysontop`（可选，去掉标题栏并置顶）。
-3. 或带参数启动：`Swat4.exe -windowed -nointro`。
+1. **本体** `Swat4.ini`：把 `Suppress=WindowedMode` 改成 `;Suppress=WindowedMode`；`StartupFullscreen=False`；`WindowedViewportX=800`、`WindowedViewportY=600`；`WindowedViewportXPos=0`、`WindowedViewportYPos=0`。`dgVoodoo.conf`：`FullScreenMode = false`，`WindowedAttributes = borderless,alwaysontop`（可选）。
+2. **资料片** `Swat4X.ini`：同样改 `;Suppress=WindowedMode`、`StartupFullscreen=False`、`WindowedViewportX/Y=800/600`、`WindowedViewportXPos/YPos=0`（资料片目录没有 dgVoodoo 三个文件，不需要改它）。
+3. 或带参数启动：`Swat4.exe -windowed -nointro` / `Swat4X.exe -windowed -nointro`。
 
-进游戏后：主菜单选 **CAREER** → 任务（不要选 TRAINING）→ 运行 `radar-mod\bin\Swat4Radar.exe` 或 `radar-mod\启动雷达.bat`。
+进游戏后：主菜单选 **CAREER** → 任务（不要选 TRAINING）→ 运行 `radar-mod\bin\Swat4Radar.exe` 或 `radar-mod\启动雷达.bat`（本体/资料片同一个 exe，自动识别）。
 
 ### 截图
 
@@ -55,28 +61,32 @@ CAREER → Food Wall Restaurant（Normal），出生点走廊里 4 名队友近�
 
 ![f8 off](radar-mod/screenshots/03-f8-off.png)
 
+**资料片** `Swat4X.exe` · CAREER → FunTime Amusements 出生点（同一 exe，自动切到资料片偏移集）：`HP 100 敌人 7 人质 9 队友 4 最近敌人 11.2m`：
+
+![expansion](radar-mod/screenshots/04-expansion-swat4x.png)
+
 ### 实现与限制（摘要，完整见 `radar-mod/README.md`）
 
-- 基址链：`engine.dll+0x797FF8 → +0xB4 → +0x30 → +0x398`(Pawn)；`Pawn+0xB0`(Level) → `+0x2C`(Actors TArray)；`Pawn+0x174` 坐标 / `+0x4FC` 生命 / `+0x4D8` EyeHeight；`PC+0x180` Pitch/Yaw（**Pawn 的 Pitch 恒 0，要用 PC 的**）/ `PC+0x3A4` FovAngle。
+- 基址链（**两版只有模块全局偏移不同**）：本体 `engine.dll+0x797FF8` / 资料片 `engine.dll+0x7B2E68` → `+0xB4` → `+0x30` → `+0x398`(Pawn)；`Pawn+0xB0`(Level) → `+0x2C`(Actors TArray)；`Pawn+0x174` 坐标 / `+0x4FC` 生命 / `+0x4D8` EyeHeight；`PC+0x180` Pitch/Yaw（**Pawn 的 Pitch 恒 0，要用 PC 的**）/ `PC+0x3A4` FovAngle；GNames：本体 `core.dll+0x28C2C0` / 资料片 `core.dll+0x28E358`；窗口类：`Swat4UnrealWWindowsViewportWindow` / `Swat4XUnrealWWindowsViewportWindow`。
 - 模块基址用 Toolhelp32 取（64 位 .NET 读 WOW64 目标的 `Process.Modules` 拿不到 32 位模块）。
 - 只按世界坐标投影，不做视线遮挡（隔墙也显示）；`z+68` 当头顶；同屏标签挤在一起会叠字；1 秒一次实体表重扫（刷怪点新刷的敌人最迟 1 秒后出现）。
-- 未验证：`Swat4X.exe`（资料片）、其它任务的逐关验证。
+- 未验证：本体/资料片各自其它任务的逐关验证。
 
 ## Cheat Engine 修改器
 
-- 表内 5 段脚本（4 个单项 + 1 个一键），激活后每 40ms 写回：`Pawn+0x4FC` Health=100；`Pawn+0x3F4` 的 `Available` 位域 bit0（按 `S.pocketLocked` 槽位 4–9、12–14、16、17 锁）；`PepperSpray`（`RoundBasedWeapon` 子类）`+0x3D4/+0x3D8` 写 10/999；`GObjObjects`（`core.dll+0x294354`）按类名找 `OfficerRedOne/RedTwo/BlueOne/BlueTwo` 写 Health。
+- 表内 5 段脚本（4 个单项 + 1 个一键），激活后每 40ms 写回：`Pawn+0x4FC` Health=100；`Pawn+0x3F4`（资料片 `+0x418`）的 `Available` 位域 bit0（按 `S.pocketLocked` 槽位 4–9、12–14、16、17 锁）；`PepperSpray`（`RoundBasedWeapon` 子类）`+0x3D4/+0x3D8`（资料片 `+0x3D8/+0x3DC`）写 10/999；`GObjObjects`（本体 `core.dll+0x294354` / 资料片 `core.dll+0x2963EC`）按类名找 `OfficerRedOne/RedTwo/BlueOne/BlueTwo` 写 Health。
 - **投掷物 / 破门道具 / 开锁器 / 手铐 / 胡椒喷雾 全部走「无限道具」**（SWAT 4 没有门卡这类道具）。
-- 已验证（CE 7.6 内，`使用说明.md` 有逐项表）：单项激活 → 人为破坏 HP/位/弹数 → 10 tick 全恢复；取消激活后不再恢复；手持闪光弹时 `★ 一键开启` 4/4 子项全开；关闭后全部停；结束恢复内存原值。
-- 未验证：`Swat4X.exe`、投掷物逐个丢出数数、训练关。
+- 已验证（CE 7.6 内，`使用说明.md` 有逐项表）：本体与资料片都是「单项激活 → 人为破坏 HP/位/弹数 → 10 tick 全恢复；取消激活后不再恢复；`★ 一键开启` 4/4 子项全开；关闭后全部停；结束恢复内存原值」。
+- 未验证：投掷物逐个丢出数数、训练关、资料片其它任务。
 
 ## 兼容性
 
 | 项目 | 说明 |
 | --- | --- |
-| 游戏版本 | SWAT 4 GOG 黄金版 `Swat4.exe`（2016-12-19 构建）；`ContentExpansion` 的 `Swat4X.exe` 未支持 |
+| 游戏版本 | SWAT 4 GOG 黄金版：本体 `Swat4.exe`（2016-12-19 构建）+ 资料片 `Swat4X.exe`（The Stetchkov Syndicate，`ContentExpansion\System\`），两版都支持 |
 | 系统 | Windows 10/11 x64；.NET Framework 4.x（WinForms） |
-| 运行环境 | 窗口化（或 dgVoodoo2 fake-fullscreen 之类不切分辨率的窗口）；覆盖层依赖 DWM |
-| 游戏目录 | `G:\SWAT 4\Content\System\`（`Swat4.exe`、`Engine.dll`、`Core.dll`、dgVoodoo2 的 `D3D9.dll` / `D3DImm.dll` / `dgVoodoo.conf`） |
+| 运行环境 | 雷达覆盖层要求窗口化（或 dgVoodoo2 fake-fullscreen 之类不切分辨率的窗口）；CE 修改器不要求 |
+| 游戏目录 | 本体 `G:\SWAT 4\Content\System\`（`Swat4.exe`、`Engine.dll`、`Core.dll`、dgVoodoo2 的 `D3D9.dll` / `D3DImm.dll` / `dgVoodoo.conf`）；资料片 `G:\SWAT 4\ContentExpansion\System\`（`Swat4X.exe`、自己的 `Engine.dll` / `Core.dll`、`Swat4X.ini`） |
 
 ## 许可协议
 
