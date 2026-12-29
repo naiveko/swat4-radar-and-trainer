@@ -1,0 +1,177 @@
+# SWAT 4 雷达 Mod v1.0.0
+
+SWAT 4（GOG 黄金版，本体 `Swat4.exe`）的**外部只读透明覆盖层**雷达：
+不注入 DLL、不改游戏内存、不改游戏文件；只以 `PROCESS_VM_READ` 打开游戏进程读内存，自己算屏幕投影，用 WinForms 透明置顶窗口把标记画在游戏窗口上面。
+
+> 无圆形雷达盘：只有「屏内头顶菱形标签 + 屏幕边缘方向箭头 + 顶部状态行」。
+
+## 文件结构
+
+```
+SWAT 4 雷达Mod\
+├─ bin\
+│  ├─ Swat4Radar.exe      # 编译产物（.NET Framework 4.x，anycpu）
+│  └─ Swat4Radar.ini      # 配置（UTF-8）
+├─ src\Swat4Radar.cs      # 全部源码（单文件）
+├─ screenshots\
+│  ├─ 01-onscreen-markers.png   # 队友蓝色菱形标签
+│  ├─ 02-offscreen-arrows.png    # 屏内标记 + 边缘箭头
+│  └─ 03-f8-off.png              # 按 F8 关闭覆盖层
+├─ preview.png            # 预览图（= 01）
+├─ build.ps1              # 用系统自带 csc.exe 重新编译
+├─ 启动雷达.bat
+├─ 以管理员身份启动雷达.bat
+└─ README.md
+```
+
+## 功能
+
+- **敌人（红）/ 人质（绿）/ SWAT 队友（蓝）三类标记**：按对象类名（`SwatEnemy` / `SwatHostage` / `OfficerRedOne` 等）分类，规则见下。
+- **屏内**：目标头顶画菱形 + 名字 + 距离（如 `敌人 20.8m`）。
+- **屏外**（在背后或超出视野）：贴屏幕左右边缘画三角箭头，按方位角排到左右两列，带名字和距离。
+- **顶部状态行**：`HP 100  敌人 4  人质 4  队友 4  最近敌人 20.8m`。
+- **F8** 开/关覆盖层（边沿触发，游戏里按下切换；**默认开**）。
+- **F9** 切换「仅最近敌人」模式（只留距离最近的那一个敌人，其余不画）。
+- 覆盖层窗口：`WS_EX_LAYERED | WS_EX_TRANSPARENT`（点击穿透）+ `WS_EX_NOACTIVATE`（不抢游戏焦点，SWAT 4 是置顶窗口，一失焦就自缩）+ `WS_EX_TOOLWINDOW`；每 tick 用 `SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE|SWP_NOSIZE|SWP_NOMOVE)` 重新压到置顶带最上层。
+- 覆盖层尺寸/位置每 tick 跟随游戏窗口 **客户区**（`GetClientRect` + `ClientToScreen`），窗口移动自动跟。
+
+## ⚠ 运行前提：游戏必须是「窗口」而不是独占全屏
+
+覆盖层是 Layered 窗口，依赖桌面合成（DWM）。SWAT 4 一旦走独占全屏（会切桌面分辨率到 800×600），DWM 合成被绕过，**任何外部覆盖层都画不出来**（实测：同一会话里最小化游戏后 Layered 窗口立刻可见，游戏全屏时不可见）。
+
+因此要用本雷达，先把游戏改成窗口模式（GOG 版自带 dgVoodoo2，这两处都在 `G:\SWAT 4\Content\System\`）：
+
+1. **`Swat4.ini`**
+   - 把 `Suppress=WindowedMode` 前面加 `;` 注释掉（这一行就是「拒绝窗口模式」的开关，见 SWAT 4 wiki）；
+   - `StartupFullscreen=False`；
+   - `WindowedViewportX=800`、`WindowedViewportY=600`；
+   - `WindowedViewportXPos=0`、`WindowedViewportYPos=0`（让客户区落在屏幕左上角；默认 -4/-23 会把客户区左上角顶到屏幕外 8px）。
+2. **`dgVoodoo.conf`**（GOG 版自带的 D3D 包装器）
+   - `[General] FullScreenMode = false`；
+   - `[GeneralExt] WindowedAttributes = borderless,alwaysontop`（可选：去掉标题栏并保持置顶，看上去和全屏一样）；
+   - `[GeneralExt] WindowedAttributes` 留空也行，就是个 800×600 的带框窗口。
+3. 或直接带启动参数：`Swat4.exe -windowed -nointro`（`-nointro` 跳过片头）。
+
+实测（本机 3840×2160@150%，即逻辑 2560×1440）：按上面配好后桌面保持 2560×1440，游戏窗口为 800×600 物理像素的窗口，雷达覆盖层正常显示、F8 可开关。
+（改之前：`Suppress=WindowedMode` 没注释时，即使 `FullScreenMode=false` + `StartupFullscreen=False`，游戏仍然会切 800×600 全屏。）
+
+## 使用
+
+1. **主菜单选 `CAREER` 进任务**（不要选 `TRAINING`，训练关里没有任务实体）。
+2. 双击 `启动雷达.bat`（或 `bin\Swat4Radar.exe`）。游戏没开时覆盖层显示「SWAT 4 雷达：等待进入任务…」，游戏开进任务后自动出标记。
+3. 游戏里按 `F8` 开/关，按 `F9` 切「仅最近敌人」。
+4. 退出：任务管理器结束 `Swat4Radar.exe`，或关游戏后它停在「等待 SWAT 4 窗口」。
+
+## 判定规则与内存依据
+
+### 基址链（每次运行都重新取模块基址，ASLR 后地址会变）
+
+```
+engine.dll + 0x797FF8            -> GameClient（ULevel 里的 UClient）
+GameClient + 0xB4                -> Viewport（UViewport）
+Viewport   + 0x30                -> PlayerController (PC)
+PC         + 0x398               -> Pawn（玩家）
+Pawn       + 0xB0                -> Level
+Level      + 0x2C                -> Actors TArray  { data*, num, max }
+```
+
+- 模块基址用 `CreateToolhelp32Snapshot(TH32CS_SNAPMODULE|TH32CS_SNAPMODULE32)` + `Module32FirstW/NextW` 取 `engine.dll` / `core.dll`（本进程是 64 位 .NET，`Process.Modules` 拿不到 WOW64 目标的 32 位模块，踩过这个坑）。
+- 名称字符串：`Class + 0x20 = FName`（index），`core.dll + 0x28C2C0 = GNames`，`ent* + 0x0C` 是 UTF-16 字符串。
+- 对象头：`Actor + 0x24 = Class`。
+
+### 字段偏移
+
+| 字段 | 偏移 | 说明 |
+|---|---|---|
+| Pawn.Location | +0x174 | x,y,z `float`（z 为脚底高度） |
+| Pawn.Health | +0x4FC | int，`1..200` 才认为是「已进任务」 |
+| Pawn.EyeHeight | +0x4D8 | float，实测 46~57 浮动（蹲/站） |
+| PC.Rotation | +0x180 | `Pitch, Yaw, Roll` 三个 int，65536 = 360°（**取 PC 的，不取 Pawn 的**：Pawn+0x180 的 Pitch 恒为 0，不随俯仰更新，踩过坑） |
+| PC.FovAngle | +0x3A4 | float，默认 85（水平 FOV） |
+| Actor 坐标 | +0x174 | 同类位置（实体 x,y,z） |
+
+比例：SDK 注释 `1 meter = 50 Unreal distance units`（`ReactiveWorldObject.uc:45`），`UnitsPerMeter=50` 可改。
+
+### 分类规则（`KindOf`）
+
+| 类名 | 类别 | 颜色 |
+|---|---|---|
+| `SwatEnemy` | 敌人 | 红 (255,70,70) |
+| `SwatHostage` | 人质 | 绿 (110,255,150) |
+| `OfficerRedOne` / `RedTwo` / `BlueOne` / `BlueTwo` | 队友·红1/红2/蓝1/蓝2 | 蓝 (90,170,255) |
+
+其余 `EnemySpawner`、`HostageSpawner`、`SwatAIController`、`SniperPawn` 等不标记；`Health<=0` 的不标记。
+
+### 屏幕投影（覆盖层自己算，不读游戏投影矩阵）
+
+```
+cam  = (px, py, pz + EyeHeight)
+fwd  = (cosP·cosY, cosP·sinY, sinP)
+right= (-sinY, cosY, 0)
+up   = (-sinP·cosY, -sinP·sinY, cosP)
+d    = (ent.x - cam.x, ent.y - cam.y, ent.z + HEAD_OFFSET - cam.z)   // HEAD_OFFSET = 68（头顶）
+fwdv = d·fwd;  rgt = d·right;  upv = d·up;  ang = atan2(rgt, fwdv)
+halfFov = Fov/2;  focal = (W/2)/tan(halfFov);  cx=W/2, cy=H/2
+屏内：fwdv > 5 且 |ang| <= halfFov × 0.92
+      sx = cx + focal·(rgt/fwdv)
+      sy = cy - focal·(upv/fwdv)
+屏外：ang > 0 画右边缘 (W-44, 130 + 槽位×30)，否则画左边缘 (44, 130 + 槽位×30)
+```
+
+实机标定：把准星瞄到 `队友·蓝1` 的 `z+68`（yaw 63.3°、pitch 6.8°）时，准星正好压在蓝1 头盔顶上，菱形落在准星中心；队友在右前方时菱形也在画面右侧（`right` 符号没反）。左右边缘箭头已逐个用 `atan2` 核过（例：yaw 63.3° 时 `敌人 18.9m` 相对方位 +157° → 右边缘）。
+
+## 配置项（`bin\Swat4Radar.ini`，UTF-8）
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `Range` | 60 | 最大标记距离（米） |
+| `Fov` | 0 | 水平 FOV（度）；0 = 自动读 `PC.FovAngle` |
+| `MaxMarkers` | 18 | 同屏最多标记数（屏内 + 箭头合计，按距离近→远取） |
+| `ToggleKey` | F8 | 开/关键（`F8` 或 `0x77`） |
+| `ModeKey` | F9 | 「仅最近敌人」键 |
+| `ShowDistance` | 1 | 标签带不带距离 |
+| `ShowOfficers` | 1 | 显示不显示队友 |
+| `ShowHostages` | 1 | 显示不显示人质 |
+| `UnitsPerMeter` | 50 | 1 米换算多少 Unreal 单位 |
+| `Log` | （空） | 调试日志绝对路径；留空关闭。交付版为空 |
+
+## 实机验证记录（SWAT 4 GOG 黄金版 · Swat4.exe · CAREER → Food Wall Restaurant / Normal）
+
+| 项目 | 结果 |
+|---|---|
+| 启动 / 找窗口 / 取 32 位模块基址（engine.dll、core.dll） | ✅ 日志 `BOOT` → `STATUS ok` |
+| 进 CAREER 任务后读到玩家（HP/坐标/朝向/眼高/FOV） | ✅ HP 100，eye 46~57，Fov 85 |
+| Actors 表扫描 + 分类：敌人 4 / 人质 4 / 队友 4（共 12） | ✅ 与 `Spawned` 数量一致（`SwatEnemy`×4、`SwatHostage`×4、`OfficerRedOne/RedTwo/BlueOne/BlueTwo`） |
+| 屏内菱形位置（对准 `队友·蓝1` z+68 时菱形在准星正中，头盔顶在准星处） | ✅ `screenshots\01-onscreen-markers.png` |
+| 屏外左右箭头（左右侧与 atan2 相对方位逐个核对） | ✅ `screenshots\02-offscreen-arrows.png` |
+| F8 开/关（边沿触发） | ✅ `screenshots\03-f8-off.png`（关掉后只剩游戏画面） |
+| 覆盖层不抢焦点（WS_EX_NOACTIVATE）、不激活游戏窗口、不把游戏顶最小化 | ✅ 游戏一直前台，鼠标键盘不受影响；每 tick 重压 TOPMOST 后 z-order 采样 100/100 覆盖层在游戏之上 |
+| 覆盖层跟随客户区（游戏窗口化 800×600） | ✅ 移动到 (0,0) 客户区对齐；改窗口大小/位置会跟 |
+| 俯仰（PC.Rotation Pitch） | ✅ 打了 pitch 修正后 `pitch=6.8` 读得到，投影随俯仰正确上移 |
+| 点击穿透 | ✅ WS_EX_TRANSPARENT，鼠标点到的是游戏 |
+
+## 未验证与已知限制
+
+| 项目 | 说明 |
+|---|---|
+| **独占全屏不可用** | 见「运行前提」。必须窗口化（上面 Swat4.ini / dgVoodoo.conf 三行改法） |
+| Swat4X.exe（资料片） | 未测，不作声明；`ContentExpansion\System` 是另一套 DLL/ini |
+| 遮挡/透视 | 只按世界坐标画标记，不做视线遮挡（隔墙也会显示）——这是设计如此 |
+| 敌人头部位置的偏移 | 统一用 `z + 68`（CollisionHeight），蹲下/探头时头会低于菱形一点 |
+| 屏内标记不防重叠 | 4 名队友挤在一起时标签会叠字（截图 01 可见） |
+| 动态出生点 | `EnemySpawner/HostageSpawner` 新刷出的敌人要等下一次 1 秒扫描才出现（`ScanActors` 每 1 s 一次；每 tick 只更新已有实体坐标/血量） |
+| 只测了「Food Wall Restaurant / Normal」一关 | 其它任务结构相同，但没有逐关验证 |
+| 高 DPI | 程序调用 `SetProcessDPIAware()`，坐标按物理像素；150% 缩放下实测对齐 |
+| 无手柄/无 UI 配置面板 | 只能改 ini |
+
+## 重新编译
+
+```powershell
+# 直接跑仓库里的脚本（用系统自带 .NET Framework 4.x 的 csc.exe，不需要 SDK/VS）
+pwsh -NoProfile -File .\build.ps1
+# 产物：bin\Swat4Radar.exe（已有 ini 不会覆盖）
+```
+
+## 许可
+
+GPL-3.0（见仓库根 LICENSE）。

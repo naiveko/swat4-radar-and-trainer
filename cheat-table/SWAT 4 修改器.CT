@@ -1,0 +1,1707 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CheatTable CheatEngineTableVersion="46">
+  <CheatEntries>
+    <CheatEntry>
+      <ID>0</ID>
+      <Description>"SWAT 4 修改器 v1.1.1（GOG 黄金版本体 Swat4.exe · 单机任务）"</Description>
+      <GroupHeader>1</GroupHeader>
+      <CheatEntries>
+        <CheatEntry>
+          <ID>1</ID>
+          <Description>"【一键开关】"</Description>
+          <GroupHeader>1</GroupHeader>
+          <CheatEntries>
+            <CheatEntry>
+              <ID>2</ID>
+              <Description>"★ 一键开启（无限生命 + 无限弹药 + 队友锁血 + 无限道具）"</Description>
+              <VariableType>Auto Assembler Script</VariableType>
+              <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+if SWAT4X == nil then SWAT4X = {} end
+local S = SWAT4X
+if not S.boot then
+  S.boot = true
+  S.OFF_CLIENT = 0x797FF8
+  S.OFF_VP = 0xB4
+  S.OFF_CTRL = 0x30
+  S.OFF_PAWN = 0x398
+  S.OFF_HP = 0x4FC
+  S.OFF_FOV = 0x3A4
+  S.OFF_ACTIVE = 0x63C
+  S.OFF_LOADOUT = 0x894
+  S.OFF_POCKETS = 0x414
+  S.OFF_BOOLFIELD = 0x3F4
+  S.NPOCKETS = 24
+  S.OFF_AMMO = 0x41C
+  S.OFF_CLIPSIZE = 0x3CC
+  S.OFF_CLIPARR = 0x3D8
+  S.OFF_CURCLIP = 0x400
+  S.OFF_RB_CUR = 0x3D4
+  S.OFF_RB_RES = 0x3D8
+  S.OFF_MAGSIZE = 0x570
+  S.NCLIPS = 10
+  S.cls = {}
+  S.itemClass = {}
+  S.otag = {}
+  S.officers = {}
+  S.oclass = {}
+  S.locks = { health = false, ammo = false, officers = false, items = false }
+  S.lastScan = 0
+  S.scanning = false
+
+  function S.init()
+    if getOpenedProcessID() ~= 0 then return true end
+    if openProcess("Swat4.exe") then return true end
+    return false
+  end
+
+  function S.fname(fv)
+    local core = getAddressSafe("core.dll")
+    if not core or core == 0 or not fv then return nil end
+    local data = readPointer(core + 0x28C2C0)
+    if not data or data == 0 then return nil end
+    local ent = readPointer(data + (fv % 65536) * 4)
+    if not ent or ent == 0 then return nil end
+    return readString(ent + 0x0C, 64, true)
+  end
+
+  function S.chain()
+    local eng = getAddressSafe("engine.dll")
+    if not eng or eng == 0 then return nil, nil end
+    local cli = readPointer(eng + S.OFF_CLIENT)
+    if not cli or cli == 0 then return nil, nil end
+    local vp = readPointer(cli + S.OFF_VP)
+    if not vp or vp == 0 then return nil, nil end
+    local pc = readPointer(vp + S.OFF_CTRL)
+    if not pc or pc == 0 then return nil, nil end
+    local pawn = readPointer(pc + S.OFF_PAWN)
+    if not pawn or pawn == 0 then return pc, nil end
+    return pc, pawn
+  end
+
+  function S.ammoKind(ammo)
+    local cl = readPointer(ammo + 0x24)
+    if not cl or cl == 0 then return 'unknown' end
+    local k = S.cls[cl]
+    if k then return k end
+    local kind = 'other'
+    local c = cl
+    local n = 0
+    while c and c ~= 0 and n &lt; 16 do
+      local fn = readInteger(c + 0x20)
+      if fn then
+        local nm = S.fname(fn)
+        if nm == 'ClipBasedAmmo' then kind = 'clip'; break end
+        if nm == 'RoundBasedAmmo' then kind = 'round'; break end
+      end
+      c = readPointer(c + 0x28)
+      n = n + 1
+    end
+    S.cls[cl] = kind
+    return kind
+  end
+
+  function S.ammoPtrs(pawn)
+    local item = readPointer(pawn + S.OFF_ACTIVE)
+    if not item or item == 0 then return nil, nil end
+    local ammo = readPointer(item + S.OFF_AMMO)
+    if not ammo or ammo &lt; 0x10000 then return item, nil end
+    return item, ammo
+  end
+
+  function S.tickAmmoItem(item)
+    if not item or item == 0 then return end
+    local ammo = readPointer(item + S.OFF_AMMO)
+    if not ammo or ammo &lt; 0x10000 then return end
+    local kind = S.ammoKind(ammo)
+    if kind == 'clip' then
+      local size = readInteger(ammo + S.OFF_CLIPSIZE)
+      if not size or size &lt;= 0 or size &gt; 200 then return end
+      for i = 0, S.NCLIPS - 1 do
+        local a = ammo + S.OFF_CLIPARR + i * 4
+        local v = readInteger(a)
+        if v and v &gt;= 0 and v &lt; size then writeInteger(a, size) end
+      end
+    elseif kind == 'round' then
+      local mag = readInteger(item + S.OFF_MAGSIZE)
+      if not mag or mag &lt;= 0 or mag &gt; 200 then mag = 8 end
+      local cur = readInteger(ammo + S.OFF_RB_CUR)
+      if cur and cur &lt; mag then writeInteger(ammo + S.OFF_RB_CUR, mag) end
+      local res = readInteger(ammo + S.OFF_RB_RES)
+      if res and res &lt; 900 then writeInteger(ammo + S.OFF_RB_RES, 999) end
+    end
+  end
+
+  function S.tickAmmo(pawn)
+    local item = readPointer(pawn + S.OFF_ACTIVE)
+    if not item or item == 0 then return end
+    S.tickAmmoItem(item)
+  end
+
+  function S.lockableItem(cl)
+    local use = S.itemClass[cl]
+    if use ~= nil then return use end
+    local hasHE, hasFW = false, false
+    local c = cl
+    local n = 0
+    while c and c ~= 0 and n &lt; 16 do
+      local fn = readInteger(c + 0x20)
+      local nm = fn and S.fname(fn) or ''
+      if nm == 'HandheldEquipment' then hasHE = true end
+      if nm == 'FiredWeapon' then hasFW = true end
+      c = readPointer(c + 0x28)
+      n = n + 1
+    end
+    if hasHE and hasFW then use = 2
+    elseif hasHE then use = 1
+    else use = 0 end
+    S.itemClass[cl] = use
+    return use
+  end
+
+  function S.pocketLocked(i)
+    return (i &gt;= 4 and i &lt;= 9) or (i &gt;= 12 and i &lt;= 14) or i == 16 or i == 17
+  end
+
+  function S.tickItems(pawn)
+    local lo = readPointer(pawn + S.OFF_LOADOUT)
+    if not lo or lo == 0 then return end
+    for i = 0, S.NPOCKETS - 1 do
+      if S.pocketLocked(i) then
+        local it = readPointer(lo + S.OFF_POCKETS + i * 4)
+        if it and it ~= 0 then
+          local cl = readPointer(it + 0x24)
+          if cl and cl ~= 0 then
+            local use = S.lockableItem(cl)
+            if use and use ~= 0 then
+              local v = readInteger(it + S.OFF_BOOLFIELD)
+              if v and (v % 2) == 0 then
+                writeInteger(it + S.OFF_BOOLFIELD, v + 1)
+              end
+              if use == 2 then S.tickAmmoItem(it) end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  function S.officerValid(o)
+    if not o or o == 0 then return false end
+    local cl = readPointer(o + 0x24)
+    if not cl or not S.oclass[cl] then return false end
+    local hp = readInteger(o + S.OFF_HP)
+    if not hp or hp &lt; 0 or hp &gt; 100 then return false end
+    local x = readFloat(o + 0x174); local y = readFloat(o + 0x178)
+    if not x or not y then return false end
+    if math.abs(x) + math.abs(y) &lt; 1 then return false end
+    return true
+  end
+
+  function S.scanOfficers()
+    if S.scanning then return end
+    S.scanning = true
+    local found = {}
+    local core = getAddressSafe("core.dll")
+    local data = core and readPointer(core + 0x294354) or nil
+    local num = core and readInteger(core + 0x294358) or nil
+    if data and data ~= 0 and num and num &gt; 0 and num &lt;= 600000 then
+      local tagOf = S.otag
+      for i = 0, num - 1 do
+        local o = readPointer(data + i * 4)
+        if o and o ~= 0 then
+          local cl = readPointer(o + 0x24)
+          if cl and cl ~= 0 then
+            local tag = tagOf[cl]
+            if tag == nil then
+              local fn = readInteger(cl + 0x20)
+              local nm = fn and S.fname(fn) or ''
+              if nm == 'OfficerRedOne' or nm == 'OfficerRedTwo' or nm == 'OfficerBlueOne' or nm == 'OfficerBlueTwo' then
+                tag = nm
+              else
+                tag = ''
+              end
+              tagOf[cl] = tag
+            end
+            if tag ~= '' then
+              S.oclass[cl] = true
+              local hp = readInteger(o + S.OFF_HP)
+              local x = readFloat(o + 0x174); local y = readFloat(o + 0x178)
+              if hp and hp &gt; 0 and hp &lt;= 100 and x and y and (math.abs(x) + math.abs(y) &gt; 1) then
+                found[#found + 1] = o
+              end
+            end
+          end
+        end
+      end
+    end
+    S.officers = found
+    S.scanning = false
+  end
+
+  function S.tickOfficers()
+    local ok = #S.officers &gt; 0
+    if ok then
+      for _, o in ipairs(S.officers) do
+        if not S.officerValid(o) then ok = false; break end
+      end
+    end
+    if not ok then
+      local now = os.clock()
+      if now - (S.lastScan or 0) &gt; 1.0 then
+        S.lastScan = now
+        S.scanOfficers()
+      end
+      if #S.officers == 0 then return end
+    end
+    for _, o in ipairs(S.officers) do
+      local hp = readInteger(o + S.OFF_HP)
+      if hp and hp &gt; 0 and hp &lt; 100 then writeInteger(o + S.OFF_HP, 100) end
+    end
+  end
+
+  function S.setAddr(rec, key, a)
+    if not rec or not a then return end
+    if S['da_' .. key] == a then return end
+    S['da_' .. key] = a
+    rec.Address = string.format('%X', a)
+  end
+
+  function S.updateDisplay(pawn)
+    local al = getAddressList()
+    local r1 = al.getMemoryRecordByDescription("玩家生命值")
+    S.setAddr(r1, 'hp', pawn + S.OFF_HP)
+    local item, ammo = S.ammoPtrs(pawn)
+    local r2 = al.getMemoryRecordByDescription("当前弹匣剩余")
+    local r3 = al.getMemoryRecordByDescription("当前弹匣容量")
+    if ammo then
+      local kind = S.ammoKind(ammo)
+      if kind == 'clip' then
+        local cur = readInteger(ammo + S.OFF_CURCLIP) or 0
+        if cur &lt; 0 or cur &gt; S.NCLIPS - 1 then cur = 0 end
+        S.setAddr(r2, 'clip', ammo + S.OFF_CLIPARR + cur * 4)
+        S.setAddr(r3, 'size', ammo + S.OFF_CLIPSIZE)
+      elseif kind == 'round' then
+        S.setAddr(r2, 'clip', ammo + S.OFF_RB_CUR)
+        S.setAddr(r3, 'size', item + S.OFF_MAGSIZE)
+      end
+    end
+  end
+
+  function S.tick()
+    if not S.init() then return end
+    local pc, pawn = S.chain()
+    if not pawn then return end
+    local hp = readInteger(pawn + S.OFF_HP)
+    if not hp or hp &lt;= 0 or hp &gt; 200 then return end
+    if S.locks.health and hp &lt; 100 then writeInteger(pawn + S.OFF_HP, 100) end
+    if S.locks.ammo then S.tickAmmo(pawn) end
+    if S.locks.officers then S.tickOfficers(pawn) end
+    if S.locks.items then S.tickItems(pawn) end
+    S.updateDisplay(pawn)
+  end
+
+  function S.ensureTimer()
+    if S.tm then S.tm.Enabled = true; return end
+    S.tm = createTimer(40)
+    S.tm.OnTimer = function(t) pcall(S.tick) end
+  end
+
+  function S.stopIfIdle()
+    local L = S.locks
+    if (not L.health) and (not L.ammo) and (not L.officers) and (not L.items) then
+      if S.tm then S.tm.Enabled = false end
+    end
+  end
+end
+
+local S = SWAT4X
+if not S.init() then error("无法打开 Swat4.exe（请先启动游戏并进入任务）") end
+local pc, pawn = S.chain()
+if not pawn then error("未找到玩家角色：请先进入任务（主菜单 → CAREER）再激活") end
+local hp = readInteger(pawn + S.OFF_HP)
+if not hp or hp &lt;= 0 or hp &gt; 200 then error("玩家生命校验失败：未处于任务中或已阵亡") end
+local al = getAddressList()
+local names = { "无限生命（玩家）", "无限弹药（当前武器）", "队友无限生命（4 名 SWAT 队员）", "无限道具（投掷物·破门炸药·开锁器·手铐等不消耗）" }
+local okc = 0
+for _, n in ipairs(names) do
+  local r = al.getMemoryRecordByDescription(n)
+  if r then
+    r.Active = true
+    if r.Active then okc = okc + 1 end
+  end
+end
+if okc &lt; #names then
+  for _, n in ipairs(names) do
+    local r = al.getMemoryRecordByDescription(n)
+    if r then r.Active = false end
+  end
+  error("部分作弊项激活失败（" .. okc .. "/" .. #names .. "）：已自动回滚，请确认已在 CAREER 任务中")
+end
+
+{$asm}
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+local al = getAddressList()
+local names = { "无限生命（玩家）", "无限弹药（当前武器）", "队友无限生命（4 名 SWAT 队员）", "无限道具（投掷物·破门炸药·开锁器·手铐等不消耗）" }
+for _, n in ipairs(names) do
+  local r = al.getMemoryRecordByDescription(n)
+  if r then r.Active = false end
+end
+
+{$asm}
+</AssemblerScript>
+            </CheatEntry>
+          </CheatEntries>
+        </CheatEntry>
+        <CheatEntry>
+          <ID>3</ID>
+          <Description>"【单项作弊】勾选即生效（需先进入 CAREER 任务）"</Description>
+          <GroupHeader>1</GroupHeader>
+          <CheatEntries>
+            <CheatEntry>
+              <ID>4</ID>
+              <Description>"无限生命（玩家）"</Description>
+              <VariableType>Auto Assembler Script</VariableType>
+              <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+if SWAT4X == nil then SWAT4X = {} end
+local S = SWAT4X
+if not S.boot then
+  S.boot = true
+  S.OFF_CLIENT = 0x797FF8
+  S.OFF_VP = 0xB4
+  S.OFF_CTRL = 0x30
+  S.OFF_PAWN = 0x398
+  S.OFF_HP = 0x4FC
+  S.OFF_FOV = 0x3A4
+  S.OFF_ACTIVE = 0x63C
+  S.OFF_LOADOUT = 0x894
+  S.OFF_POCKETS = 0x414
+  S.OFF_BOOLFIELD = 0x3F4
+  S.NPOCKETS = 24
+  S.OFF_AMMO = 0x41C
+  S.OFF_CLIPSIZE = 0x3CC
+  S.OFF_CLIPARR = 0x3D8
+  S.OFF_CURCLIP = 0x400
+  S.OFF_RB_CUR = 0x3D4
+  S.OFF_RB_RES = 0x3D8
+  S.OFF_MAGSIZE = 0x570
+  S.NCLIPS = 10
+  S.cls = {}
+  S.itemClass = {}
+  S.otag = {}
+  S.officers = {}
+  S.oclass = {}
+  S.locks = { health = false, ammo = false, officers = false, items = false }
+  S.lastScan = 0
+  S.scanning = false
+
+  function S.init()
+    if getOpenedProcessID() ~= 0 then return true end
+    if openProcess("Swat4.exe") then return true end
+    return false
+  end
+
+  function S.fname(fv)
+    local core = getAddressSafe("core.dll")
+    if not core or core == 0 or not fv then return nil end
+    local data = readPointer(core + 0x28C2C0)
+    if not data or data == 0 then return nil end
+    local ent = readPointer(data + (fv % 65536) * 4)
+    if not ent or ent == 0 then return nil end
+    return readString(ent + 0x0C, 64, true)
+  end
+
+  function S.chain()
+    local eng = getAddressSafe("engine.dll")
+    if not eng or eng == 0 then return nil, nil end
+    local cli = readPointer(eng + S.OFF_CLIENT)
+    if not cli or cli == 0 then return nil, nil end
+    local vp = readPointer(cli + S.OFF_VP)
+    if not vp or vp == 0 then return nil, nil end
+    local pc = readPointer(vp + S.OFF_CTRL)
+    if not pc or pc == 0 then return nil, nil end
+    local pawn = readPointer(pc + S.OFF_PAWN)
+    if not pawn or pawn == 0 then return pc, nil end
+    return pc, pawn
+  end
+
+  function S.ammoKind(ammo)
+    local cl = readPointer(ammo + 0x24)
+    if not cl or cl == 0 then return 'unknown' end
+    local k = S.cls[cl]
+    if k then return k end
+    local kind = 'other'
+    local c = cl
+    local n = 0
+    while c and c ~= 0 and n &lt; 16 do
+      local fn = readInteger(c + 0x20)
+      if fn then
+        local nm = S.fname(fn)
+        if nm == 'ClipBasedAmmo' then kind = 'clip'; break end
+        if nm == 'RoundBasedAmmo' then kind = 'round'; break end
+      end
+      c = readPointer(c + 0x28)
+      n = n + 1
+    end
+    S.cls[cl] = kind
+    return kind
+  end
+
+  function S.ammoPtrs(pawn)
+    local item = readPointer(pawn + S.OFF_ACTIVE)
+    if not item or item == 0 then return nil, nil end
+    local ammo = readPointer(item + S.OFF_AMMO)
+    if not ammo or ammo &lt; 0x10000 then return item, nil end
+    return item, ammo
+  end
+
+  function S.tickAmmoItem(item)
+    if not item or item == 0 then return end
+    local ammo = readPointer(item + S.OFF_AMMO)
+    if not ammo or ammo &lt; 0x10000 then return end
+    local kind = S.ammoKind(ammo)
+    if kind == 'clip' then
+      local size = readInteger(ammo + S.OFF_CLIPSIZE)
+      if not size or size &lt;= 0 or size &gt; 200 then return end
+      for i = 0, S.NCLIPS - 1 do
+        local a = ammo + S.OFF_CLIPARR + i * 4
+        local v = readInteger(a)
+        if v and v &gt;= 0 and v &lt; size then writeInteger(a, size) end
+      end
+    elseif kind == 'round' then
+      local mag = readInteger(item + S.OFF_MAGSIZE)
+      if not mag or mag &lt;= 0 or mag &gt; 200 then mag = 8 end
+      local cur = readInteger(ammo + S.OFF_RB_CUR)
+      if cur and cur &lt; mag then writeInteger(ammo + S.OFF_RB_CUR, mag) end
+      local res = readInteger(ammo + S.OFF_RB_RES)
+      if res and res &lt; 900 then writeInteger(ammo + S.OFF_RB_RES, 999) end
+    end
+  end
+
+  function S.tickAmmo(pawn)
+    local item = readPointer(pawn + S.OFF_ACTIVE)
+    if not item or item == 0 then return end
+    S.tickAmmoItem(item)
+  end
+
+  function S.lockableItem(cl)
+    local use = S.itemClass[cl]
+    if use ~= nil then return use end
+    local hasHE, hasFW = false, false
+    local c = cl
+    local n = 0
+    while c and c ~= 0 and n &lt; 16 do
+      local fn = readInteger(c + 0x20)
+      local nm = fn and S.fname(fn) or ''
+      if nm == 'HandheldEquipment' then hasHE = true end
+      if nm == 'FiredWeapon' then hasFW = true end
+      c = readPointer(c + 0x28)
+      n = n + 1
+    end
+    if hasHE and hasFW then use = 2
+    elseif hasHE then use = 1
+    else use = 0 end
+    S.itemClass[cl] = use
+    return use
+  end
+
+  function S.pocketLocked(i)
+    return (i &gt;= 4 and i &lt;= 9) or (i &gt;= 12 and i &lt;= 14) or i == 16 or i == 17
+  end
+
+  function S.tickItems(pawn)
+    local lo = readPointer(pawn + S.OFF_LOADOUT)
+    if not lo or lo == 0 then return end
+    for i = 0, S.NPOCKETS - 1 do
+      if S.pocketLocked(i) then
+        local it = readPointer(lo + S.OFF_POCKETS + i * 4)
+        if it and it ~= 0 then
+          local cl = readPointer(it + 0x24)
+          if cl and cl ~= 0 then
+            local use = S.lockableItem(cl)
+            if use and use ~= 0 then
+              local v = readInteger(it + S.OFF_BOOLFIELD)
+              if v and (v % 2) == 0 then
+                writeInteger(it + S.OFF_BOOLFIELD, v + 1)
+              end
+              if use == 2 then S.tickAmmoItem(it) end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  function S.officerValid(o)
+    if not o or o == 0 then return false end
+    local cl = readPointer(o + 0x24)
+    if not cl or not S.oclass[cl] then return false end
+    local hp = readInteger(o + S.OFF_HP)
+    if not hp or hp &lt; 0 or hp &gt; 100 then return false end
+    local x = readFloat(o + 0x174); local y = readFloat(o + 0x178)
+    if not x or not y then return false end
+    if math.abs(x) + math.abs(y) &lt; 1 then return false end
+    return true
+  end
+
+  function S.scanOfficers()
+    if S.scanning then return end
+    S.scanning = true
+    local found = {}
+    local core = getAddressSafe("core.dll")
+    local data = core and readPointer(core + 0x294354) or nil
+    local num = core and readInteger(core + 0x294358) or nil
+    if data and data ~= 0 and num and num &gt; 0 and num &lt;= 600000 then
+      local tagOf = S.otag
+      for i = 0, num - 1 do
+        local o = readPointer(data + i * 4)
+        if o and o ~= 0 then
+          local cl = readPointer(o + 0x24)
+          if cl and cl ~= 0 then
+            local tag = tagOf[cl]
+            if tag == nil then
+              local fn = readInteger(cl + 0x20)
+              local nm = fn and S.fname(fn) or ''
+              if nm == 'OfficerRedOne' or nm == 'OfficerRedTwo' or nm == 'OfficerBlueOne' or nm == 'OfficerBlueTwo' then
+                tag = nm
+              else
+                tag = ''
+              end
+              tagOf[cl] = tag
+            end
+            if tag ~= '' then
+              S.oclass[cl] = true
+              local hp = readInteger(o + S.OFF_HP)
+              local x = readFloat(o + 0x174); local y = readFloat(o + 0x178)
+              if hp and hp &gt; 0 and hp &lt;= 100 and x and y and (math.abs(x) + math.abs(y) &gt; 1) then
+                found[#found + 1] = o
+              end
+            end
+          end
+        end
+      end
+    end
+    S.officers = found
+    S.scanning = false
+  end
+
+  function S.tickOfficers()
+    local ok = #S.officers &gt; 0
+    if ok then
+      for _, o in ipairs(S.officers) do
+        if not S.officerValid(o) then ok = false; break end
+      end
+    end
+    if not ok then
+      local now = os.clock()
+      if now - (S.lastScan or 0) &gt; 1.0 then
+        S.lastScan = now
+        S.scanOfficers()
+      end
+      if #S.officers == 0 then return end
+    end
+    for _, o in ipairs(S.officers) do
+      local hp = readInteger(o + S.OFF_HP)
+      if hp and hp &gt; 0 and hp &lt; 100 then writeInteger(o + S.OFF_HP, 100) end
+    end
+  end
+
+  function S.setAddr(rec, key, a)
+    if not rec or not a then return end
+    if S['da_' .. key] == a then return end
+    S['da_' .. key] = a
+    rec.Address = string.format('%X', a)
+  end
+
+  function S.updateDisplay(pawn)
+    local al = getAddressList()
+    local r1 = al.getMemoryRecordByDescription("玩家生命值")
+    S.setAddr(r1, 'hp', pawn + S.OFF_HP)
+    local item, ammo = S.ammoPtrs(pawn)
+    local r2 = al.getMemoryRecordByDescription("当前弹匣剩余")
+    local r3 = al.getMemoryRecordByDescription("当前弹匣容量")
+    if ammo then
+      local kind = S.ammoKind(ammo)
+      if kind == 'clip' then
+        local cur = readInteger(ammo + S.OFF_CURCLIP) or 0
+        if cur &lt; 0 or cur &gt; S.NCLIPS - 1 then cur = 0 end
+        S.setAddr(r2, 'clip', ammo + S.OFF_CLIPARR + cur * 4)
+        S.setAddr(r3, 'size', ammo + S.OFF_CLIPSIZE)
+      elseif kind == 'round' then
+        S.setAddr(r2, 'clip', ammo + S.OFF_RB_CUR)
+        S.setAddr(r3, 'size', item + S.OFF_MAGSIZE)
+      end
+    end
+  end
+
+  function S.tick()
+    if not S.init() then return end
+    local pc, pawn = S.chain()
+    if not pawn then return end
+    local hp = readInteger(pawn + S.OFF_HP)
+    if not hp or hp &lt;= 0 or hp &gt; 200 then return end
+    if S.locks.health and hp &lt; 100 then writeInteger(pawn + S.OFF_HP, 100) end
+    if S.locks.ammo then S.tickAmmo(pawn) end
+    if S.locks.officers then S.tickOfficers(pawn) end
+    if S.locks.items then S.tickItems(pawn) end
+    S.updateDisplay(pawn)
+  end
+
+  function S.ensureTimer()
+    if S.tm then S.tm.Enabled = true; return end
+    S.tm = createTimer(40)
+    S.tm.OnTimer = function(t) pcall(S.tick) end
+  end
+
+  function S.stopIfIdle()
+    local L = S.locks
+    if (not L.health) and (not L.ammo) and (not L.officers) and (not L.items) then
+      if S.tm then S.tm.Enabled = false end
+    end
+  end
+end
+
+local S = SWAT4X
+if not S.init() then error("无法打开 Swat4.exe（请先启动游戏并进入任务）") end
+local pc, pawn = S.chain()
+if not pawn then error("未找到玩家角色：请先进入任务（主菜单 → CAREER）再激活") end
+local hp = readInteger(pawn + S.OFF_HP)
+if not hp or hp &lt;= 0 or hp &gt; 200 then error("玩家生命校验失败（HP=" .. tostring(hp) .. "）：未处于任务中或已阵亡") end
+S.locks.health = true
+S.ensureTimer()
+
+{$asm}
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+if SWAT4X then SWAT4X.locks.health = false; SWAT4X.stopIfIdle() end
+
+{$asm}
+</AssemblerScript>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>5</ID>
+              <Description>"无限弹药（当前武器）"</Description>
+              <VariableType>Auto Assembler Script</VariableType>
+              <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+if SWAT4X == nil then SWAT4X = {} end
+local S = SWAT4X
+if not S.boot then
+  S.boot = true
+  S.OFF_CLIENT = 0x797FF8
+  S.OFF_VP = 0xB4
+  S.OFF_CTRL = 0x30
+  S.OFF_PAWN = 0x398
+  S.OFF_HP = 0x4FC
+  S.OFF_FOV = 0x3A4
+  S.OFF_ACTIVE = 0x63C
+  S.OFF_LOADOUT = 0x894
+  S.OFF_POCKETS = 0x414
+  S.OFF_BOOLFIELD = 0x3F4
+  S.NPOCKETS = 24
+  S.OFF_AMMO = 0x41C
+  S.OFF_CLIPSIZE = 0x3CC
+  S.OFF_CLIPARR = 0x3D8
+  S.OFF_CURCLIP = 0x400
+  S.OFF_RB_CUR = 0x3D4
+  S.OFF_RB_RES = 0x3D8
+  S.OFF_MAGSIZE = 0x570
+  S.NCLIPS = 10
+  S.cls = {}
+  S.itemClass = {}
+  S.otag = {}
+  S.officers = {}
+  S.oclass = {}
+  S.locks = { health = false, ammo = false, officers = false, items = false }
+  S.lastScan = 0
+  S.scanning = false
+
+  function S.init()
+    if getOpenedProcessID() ~= 0 then return true end
+    if openProcess("Swat4.exe") then return true end
+    return false
+  end
+
+  function S.fname(fv)
+    local core = getAddressSafe("core.dll")
+    if not core or core == 0 or not fv then return nil end
+    local data = readPointer(core + 0x28C2C0)
+    if not data or data == 0 then return nil end
+    local ent = readPointer(data + (fv % 65536) * 4)
+    if not ent or ent == 0 then return nil end
+    return readString(ent + 0x0C, 64, true)
+  end
+
+  function S.chain()
+    local eng = getAddressSafe("engine.dll")
+    if not eng or eng == 0 then return nil, nil end
+    local cli = readPointer(eng + S.OFF_CLIENT)
+    if not cli or cli == 0 then return nil, nil end
+    local vp = readPointer(cli + S.OFF_VP)
+    if not vp or vp == 0 then return nil, nil end
+    local pc = readPointer(vp + S.OFF_CTRL)
+    if not pc or pc == 0 then return nil, nil end
+    local pawn = readPointer(pc + S.OFF_PAWN)
+    if not pawn or pawn == 0 then return pc, nil end
+    return pc, pawn
+  end
+
+  function S.ammoKind(ammo)
+    local cl = readPointer(ammo + 0x24)
+    if not cl or cl == 0 then return 'unknown' end
+    local k = S.cls[cl]
+    if k then return k end
+    local kind = 'other'
+    local c = cl
+    local n = 0
+    while c and c ~= 0 and n &lt; 16 do
+      local fn = readInteger(c + 0x20)
+      if fn then
+        local nm = S.fname(fn)
+        if nm == 'ClipBasedAmmo' then kind = 'clip'; break end
+        if nm == 'RoundBasedAmmo' then kind = 'round'; break end
+      end
+      c = readPointer(c + 0x28)
+      n = n + 1
+    end
+    S.cls[cl] = kind
+    return kind
+  end
+
+  function S.ammoPtrs(pawn)
+    local item = readPointer(pawn + S.OFF_ACTIVE)
+    if not item or item == 0 then return nil, nil end
+    local ammo = readPointer(item + S.OFF_AMMO)
+    if not ammo or ammo &lt; 0x10000 then return item, nil end
+    return item, ammo
+  end
+
+  function S.tickAmmoItem(item)
+    if not item or item == 0 then return end
+    local ammo = readPointer(item + S.OFF_AMMO)
+    if not ammo or ammo &lt; 0x10000 then return end
+    local kind = S.ammoKind(ammo)
+    if kind == 'clip' then
+      local size = readInteger(ammo + S.OFF_CLIPSIZE)
+      if not size or size &lt;= 0 or size &gt; 200 then return end
+      for i = 0, S.NCLIPS - 1 do
+        local a = ammo + S.OFF_CLIPARR + i * 4
+        local v = readInteger(a)
+        if v and v &gt;= 0 and v &lt; size then writeInteger(a, size) end
+      end
+    elseif kind == 'round' then
+      local mag = readInteger(item + S.OFF_MAGSIZE)
+      if not mag or mag &lt;= 0 or mag &gt; 200 then mag = 8 end
+      local cur = readInteger(ammo + S.OFF_RB_CUR)
+      if cur and cur &lt; mag then writeInteger(ammo + S.OFF_RB_CUR, mag) end
+      local res = readInteger(ammo + S.OFF_RB_RES)
+      if res and res &lt; 900 then writeInteger(ammo + S.OFF_RB_RES, 999) end
+    end
+  end
+
+  function S.tickAmmo(pawn)
+    local item = readPointer(pawn + S.OFF_ACTIVE)
+    if not item or item == 0 then return end
+    S.tickAmmoItem(item)
+  end
+
+  function S.lockableItem(cl)
+    local use = S.itemClass[cl]
+    if use ~= nil then return use end
+    local hasHE, hasFW = false, false
+    local c = cl
+    local n = 0
+    while c and c ~= 0 and n &lt; 16 do
+      local fn = readInteger(c + 0x20)
+      local nm = fn and S.fname(fn) or ''
+      if nm == 'HandheldEquipment' then hasHE = true end
+      if nm == 'FiredWeapon' then hasFW = true end
+      c = readPointer(c + 0x28)
+      n = n + 1
+    end
+    if hasHE and hasFW then use = 2
+    elseif hasHE then use = 1
+    else use = 0 end
+    S.itemClass[cl] = use
+    return use
+  end
+
+  function S.pocketLocked(i)
+    return (i &gt;= 4 and i &lt;= 9) or (i &gt;= 12 and i &lt;= 14) or i == 16 or i == 17
+  end
+
+  function S.tickItems(pawn)
+    local lo = readPointer(pawn + S.OFF_LOADOUT)
+    if not lo or lo == 0 then return end
+    for i = 0, S.NPOCKETS - 1 do
+      if S.pocketLocked(i) then
+        local it = readPointer(lo + S.OFF_POCKETS + i * 4)
+        if it and it ~= 0 then
+          local cl = readPointer(it + 0x24)
+          if cl and cl ~= 0 then
+            local use = S.lockableItem(cl)
+            if use and use ~= 0 then
+              local v = readInteger(it + S.OFF_BOOLFIELD)
+              if v and (v % 2) == 0 then
+                writeInteger(it + S.OFF_BOOLFIELD, v + 1)
+              end
+              if use == 2 then S.tickAmmoItem(it) end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  function S.officerValid(o)
+    if not o or o == 0 then return false end
+    local cl = readPointer(o + 0x24)
+    if not cl or not S.oclass[cl] then return false end
+    local hp = readInteger(o + S.OFF_HP)
+    if not hp or hp &lt; 0 or hp &gt; 100 then return false end
+    local x = readFloat(o + 0x174); local y = readFloat(o + 0x178)
+    if not x or not y then return false end
+    if math.abs(x) + math.abs(y) &lt; 1 then return false end
+    return true
+  end
+
+  function S.scanOfficers()
+    if S.scanning then return end
+    S.scanning = true
+    local found = {}
+    local core = getAddressSafe("core.dll")
+    local data = core and readPointer(core + 0x294354) or nil
+    local num = core and readInteger(core + 0x294358) or nil
+    if data and data ~= 0 and num and num &gt; 0 and num &lt;= 600000 then
+      local tagOf = S.otag
+      for i = 0, num - 1 do
+        local o = readPointer(data + i * 4)
+        if o and o ~= 0 then
+          local cl = readPointer(o + 0x24)
+          if cl and cl ~= 0 then
+            local tag = tagOf[cl]
+            if tag == nil then
+              local fn = readInteger(cl + 0x20)
+              local nm = fn and S.fname(fn) or ''
+              if nm == 'OfficerRedOne' or nm == 'OfficerRedTwo' or nm == 'OfficerBlueOne' or nm == 'OfficerBlueTwo' then
+                tag = nm
+              else
+                tag = ''
+              end
+              tagOf[cl] = tag
+            end
+            if tag ~= '' then
+              S.oclass[cl] = true
+              local hp = readInteger(o + S.OFF_HP)
+              local x = readFloat(o + 0x174); local y = readFloat(o + 0x178)
+              if hp and hp &gt; 0 and hp &lt;= 100 and x and y and (math.abs(x) + math.abs(y) &gt; 1) then
+                found[#found + 1] = o
+              end
+            end
+          end
+        end
+      end
+    end
+    S.officers = found
+    S.scanning = false
+  end
+
+  function S.tickOfficers()
+    local ok = #S.officers &gt; 0
+    if ok then
+      for _, o in ipairs(S.officers) do
+        if not S.officerValid(o) then ok = false; break end
+      end
+    end
+    if not ok then
+      local now = os.clock()
+      if now - (S.lastScan or 0) &gt; 1.0 then
+        S.lastScan = now
+        S.scanOfficers()
+      end
+      if #S.officers == 0 then return end
+    end
+    for _, o in ipairs(S.officers) do
+      local hp = readInteger(o + S.OFF_HP)
+      if hp and hp &gt; 0 and hp &lt; 100 then writeInteger(o + S.OFF_HP, 100) end
+    end
+  end
+
+  function S.setAddr(rec, key, a)
+    if not rec or not a then return end
+    if S['da_' .. key] == a then return end
+    S['da_' .. key] = a
+    rec.Address = string.format('%X', a)
+  end
+
+  function S.updateDisplay(pawn)
+    local al = getAddressList()
+    local r1 = al.getMemoryRecordByDescription("玩家生命值")
+    S.setAddr(r1, 'hp', pawn + S.OFF_HP)
+    local item, ammo = S.ammoPtrs(pawn)
+    local r2 = al.getMemoryRecordByDescription("当前弹匣剩余")
+    local r3 = al.getMemoryRecordByDescription("当前弹匣容量")
+    if ammo then
+      local kind = S.ammoKind(ammo)
+      if kind == 'clip' then
+        local cur = readInteger(ammo + S.OFF_CURCLIP) or 0
+        if cur &lt; 0 or cur &gt; S.NCLIPS - 1 then cur = 0 end
+        S.setAddr(r2, 'clip', ammo + S.OFF_CLIPARR + cur * 4)
+        S.setAddr(r3, 'size', ammo + S.OFF_CLIPSIZE)
+      elseif kind == 'round' then
+        S.setAddr(r2, 'clip', ammo + S.OFF_RB_CUR)
+        S.setAddr(r3, 'size', item + S.OFF_MAGSIZE)
+      end
+    end
+  end
+
+  function S.tick()
+    if not S.init() then return end
+    local pc, pawn = S.chain()
+    if not pawn then return end
+    local hp = readInteger(pawn + S.OFF_HP)
+    if not hp or hp &lt;= 0 or hp &gt; 200 then return end
+    if S.locks.health and hp &lt; 100 then writeInteger(pawn + S.OFF_HP, 100) end
+    if S.locks.ammo then S.tickAmmo(pawn) end
+    if S.locks.officers then S.tickOfficers(pawn) end
+    if S.locks.items then S.tickItems(pawn) end
+    S.updateDisplay(pawn)
+  end
+
+  function S.ensureTimer()
+    if S.tm then S.tm.Enabled = true; return end
+    S.tm = createTimer(40)
+    S.tm.OnTimer = function(t) pcall(S.tick) end
+  end
+
+  function S.stopIfIdle()
+    local L = S.locks
+    if (not L.health) and (not L.ammo) and (not L.officers) and (not L.items) then
+      if S.tm then S.tm.Enabled = false end
+    end
+  end
+end
+
+local S = SWAT4X
+if not S.init() then error("无法打开 Swat4.exe（请先启动游戏并进入任务）") end
+local pc, pawn = S.chain()
+if not pawn then error("未找到玩家角色：请先进入任务（主菜单 → CAREER）再激活") end
+local hp = readInteger(pawn + S.OFF_HP)
+if not hp or hp &lt;= 0 or hp &gt; 200 then error("玩家生命校验失败：未处于任务中或已阵亡") end
+S.locks.ammo = true
+S.ensureTimer()
+S.tickAmmo(pawn)
+
+{$asm}
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+if SWAT4X then SWAT4X.locks.ammo = false; SWAT4X.stopIfIdle() end
+
+{$asm}
+</AssemblerScript>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>6</ID>
+              <Description>"队友无限生命（4 名 SWAT 队员）"</Description>
+              <VariableType>Auto Assembler Script</VariableType>
+              <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+if SWAT4X == nil then SWAT4X = {} end
+local S = SWAT4X
+if not S.boot then
+  S.boot = true
+  S.OFF_CLIENT = 0x797FF8
+  S.OFF_VP = 0xB4
+  S.OFF_CTRL = 0x30
+  S.OFF_PAWN = 0x398
+  S.OFF_HP = 0x4FC
+  S.OFF_FOV = 0x3A4
+  S.OFF_ACTIVE = 0x63C
+  S.OFF_LOADOUT = 0x894
+  S.OFF_POCKETS = 0x414
+  S.OFF_BOOLFIELD = 0x3F4
+  S.NPOCKETS = 24
+  S.OFF_AMMO = 0x41C
+  S.OFF_CLIPSIZE = 0x3CC
+  S.OFF_CLIPARR = 0x3D8
+  S.OFF_CURCLIP = 0x400
+  S.OFF_RB_CUR = 0x3D4
+  S.OFF_RB_RES = 0x3D8
+  S.OFF_MAGSIZE = 0x570
+  S.NCLIPS = 10
+  S.cls = {}
+  S.itemClass = {}
+  S.otag = {}
+  S.officers = {}
+  S.oclass = {}
+  S.locks = { health = false, ammo = false, officers = false, items = false }
+  S.lastScan = 0
+  S.scanning = false
+
+  function S.init()
+    if getOpenedProcessID() ~= 0 then return true end
+    if openProcess("Swat4.exe") then return true end
+    return false
+  end
+
+  function S.fname(fv)
+    local core = getAddressSafe("core.dll")
+    if not core or core == 0 or not fv then return nil end
+    local data = readPointer(core + 0x28C2C0)
+    if not data or data == 0 then return nil end
+    local ent = readPointer(data + (fv % 65536) * 4)
+    if not ent or ent == 0 then return nil end
+    return readString(ent + 0x0C, 64, true)
+  end
+
+  function S.chain()
+    local eng = getAddressSafe("engine.dll")
+    if not eng or eng == 0 then return nil, nil end
+    local cli = readPointer(eng + S.OFF_CLIENT)
+    if not cli or cli == 0 then return nil, nil end
+    local vp = readPointer(cli + S.OFF_VP)
+    if not vp or vp == 0 then return nil, nil end
+    local pc = readPointer(vp + S.OFF_CTRL)
+    if not pc or pc == 0 then return nil, nil end
+    local pawn = readPointer(pc + S.OFF_PAWN)
+    if not pawn or pawn == 0 then return pc, nil end
+    return pc, pawn
+  end
+
+  function S.ammoKind(ammo)
+    local cl = readPointer(ammo + 0x24)
+    if not cl or cl == 0 then return 'unknown' end
+    local k = S.cls[cl]
+    if k then return k end
+    local kind = 'other'
+    local c = cl
+    local n = 0
+    while c and c ~= 0 and n &lt; 16 do
+      local fn = readInteger(c + 0x20)
+      if fn then
+        local nm = S.fname(fn)
+        if nm == 'ClipBasedAmmo' then kind = 'clip'; break end
+        if nm == 'RoundBasedAmmo' then kind = 'round'; break end
+      end
+      c = readPointer(c + 0x28)
+      n = n + 1
+    end
+    S.cls[cl] = kind
+    return kind
+  end
+
+  function S.ammoPtrs(pawn)
+    local item = readPointer(pawn + S.OFF_ACTIVE)
+    if not item or item == 0 then return nil, nil end
+    local ammo = readPointer(item + S.OFF_AMMO)
+    if not ammo or ammo &lt; 0x10000 then return item, nil end
+    return item, ammo
+  end
+
+  function S.tickAmmoItem(item)
+    if not item or item == 0 then return end
+    local ammo = readPointer(item + S.OFF_AMMO)
+    if not ammo or ammo &lt; 0x10000 then return end
+    local kind = S.ammoKind(ammo)
+    if kind == 'clip' then
+      local size = readInteger(ammo + S.OFF_CLIPSIZE)
+      if not size or size &lt;= 0 or size &gt; 200 then return end
+      for i = 0, S.NCLIPS - 1 do
+        local a = ammo + S.OFF_CLIPARR + i * 4
+        local v = readInteger(a)
+        if v and v &gt;= 0 and v &lt; size then writeInteger(a, size) end
+      end
+    elseif kind == 'round' then
+      local mag = readInteger(item + S.OFF_MAGSIZE)
+      if not mag or mag &lt;= 0 or mag &gt; 200 then mag = 8 end
+      local cur = readInteger(ammo + S.OFF_RB_CUR)
+      if cur and cur &lt; mag then writeInteger(ammo + S.OFF_RB_CUR, mag) end
+      local res = readInteger(ammo + S.OFF_RB_RES)
+      if res and res &lt; 900 then writeInteger(ammo + S.OFF_RB_RES, 999) end
+    end
+  end
+
+  function S.tickAmmo(pawn)
+    local item = readPointer(pawn + S.OFF_ACTIVE)
+    if not item or item == 0 then return end
+    S.tickAmmoItem(item)
+  end
+
+  function S.lockableItem(cl)
+    local use = S.itemClass[cl]
+    if use ~= nil then return use end
+    local hasHE, hasFW = false, false
+    local c = cl
+    local n = 0
+    while c and c ~= 0 and n &lt; 16 do
+      local fn = readInteger(c + 0x20)
+      local nm = fn and S.fname(fn) or ''
+      if nm == 'HandheldEquipment' then hasHE = true end
+      if nm == 'FiredWeapon' then hasFW = true end
+      c = readPointer(c + 0x28)
+      n = n + 1
+    end
+    if hasHE and hasFW then use = 2
+    elseif hasHE then use = 1
+    else use = 0 end
+    S.itemClass[cl] = use
+    return use
+  end
+
+  function S.pocketLocked(i)
+    return (i &gt;= 4 and i &lt;= 9) or (i &gt;= 12 and i &lt;= 14) or i == 16 or i == 17
+  end
+
+  function S.tickItems(pawn)
+    local lo = readPointer(pawn + S.OFF_LOADOUT)
+    if not lo or lo == 0 then return end
+    for i = 0, S.NPOCKETS - 1 do
+      if S.pocketLocked(i) then
+        local it = readPointer(lo + S.OFF_POCKETS + i * 4)
+        if it and it ~= 0 then
+          local cl = readPointer(it + 0x24)
+          if cl and cl ~= 0 then
+            local use = S.lockableItem(cl)
+            if use and use ~= 0 then
+              local v = readInteger(it + S.OFF_BOOLFIELD)
+              if v and (v % 2) == 0 then
+                writeInteger(it + S.OFF_BOOLFIELD, v + 1)
+              end
+              if use == 2 then S.tickAmmoItem(it) end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  function S.officerValid(o)
+    if not o or o == 0 then return false end
+    local cl = readPointer(o + 0x24)
+    if not cl or not S.oclass[cl] then return false end
+    local hp = readInteger(o + S.OFF_HP)
+    if not hp or hp &lt; 0 or hp &gt; 100 then return false end
+    local x = readFloat(o + 0x174); local y = readFloat(o + 0x178)
+    if not x or not y then return false end
+    if math.abs(x) + math.abs(y) &lt; 1 then return false end
+    return true
+  end
+
+  function S.scanOfficers()
+    if S.scanning then return end
+    S.scanning = true
+    local found = {}
+    local core = getAddressSafe("core.dll")
+    local data = core and readPointer(core + 0x294354) or nil
+    local num = core and readInteger(core + 0x294358) or nil
+    if data and data ~= 0 and num and num &gt; 0 and num &lt;= 600000 then
+      local tagOf = S.otag
+      for i = 0, num - 1 do
+        local o = readPointer(data + i * 4)
+        if o and o ~= 0 then
+          local cl = readPointer(o + 0x24)
+          if cl and cl ~= 0 then
+            local tag = tagOf[cl]
+            if tag == nil then
+              local fn = readInteger(cl + 0x20)
+              local nm = fn and S.fname(fn) or ''
+              if nm == 'OfficerRedOne' or nm == 'OfficerRedTwo' or nm == 'OfficerBlueOne' or nm == 'OfficerBlueTwo' then
+                tag = nm
+              else
+                tag = ''
+              end
+              tagOf[cl] = tag
+            end
+            if tag ~= '' then
+              S.oclass[cl] = true
+              local hp = readInteger(o + S.OFF_HP)
+              local x = readFloat(o + 0x174); local y = readFloat(o + 0x178)
+              if hp and hp &gt; 0 and hp &lt;= 100 and x and y and (math.abs(x) + math.abs(y) &gt; 1) then
+                found[#found + 1] = o
+              end
+            end
+          end
+        end
+      end
+    end
+    S.officers = found
+    S.scanning = false
+  end
+
+  function S.tickOfficers()
+    local ok = #S.officers &gt; 0
+    if ok then
+      for _, o in ipairs(S.officers) do
+        if not S.officerValid(o) then ok = false; break end
+      end
+    end
+    if not ok then
+      local now = os.clock()
+      if now - (S.lastScan or 0) &gt; 1.0 then
+        S.lastScan = now
+        S.scanOfficers()
+      end
+      if #S.officers == 0 then return end
+    end
+    for _, o in ipairs(S.officers) do
+      local hp = readInteger(o + S.OFF_HP)
+      if hp and hp &gt; 0 and hp &lt; 100 then writeInteger(o + S.OFF_HP, 100) end
+    end
+  end
+
+  function S.setAddr(rec, key, a)
+    if not rec or not a then return end
+    if S['da_' .. key] == a then return end
+    S['da_' .. key] = a
+    rec.Address = string.format('%X', a)
+  end
+
+  function S.updateDisplay(pawn)
+    local al = getAddressList()
+    local r1 = al.getMemoryRecordByDescription("玩家生命值")
+    S.setAddr(r1, 'hp', pawn + S.OFF_HP)
+    local item, ammo = S.ammoPtrs(pawn)
+    local r2 = al.getMemoryRecordByDescription("当前弹匣剩余")
+    local r3 = al.getMemoryRecordByDescription("当前弹匣容量")
+    if ammo then
+      local kind = S.ammoKind(ammo)
+      if kind == 'clip' then
+        local cur = readInteger(ammo + S.OFF_CURCLIP) or 0
+        if cur &lt; 0 or cur &gt; S.NCLIPS - 1 then cur = 0 end
+        S.setAddr(r2, 'clip', ammo + S.OFF_CLIPARR + cur * 4)
+        S.setAddr(r3, 'size', ammo + S.OFF_CLIPSIZE)
+      elseif kind == 'round' then
+        S.setAddr(r2, 'clip', ammo + S.OFF_RB_CUR)
+        S.setAddr(r3, 'size', item + S.OFF_MAGSIZE)
+      end
+    end
+  end
+
+  function S.tick()
+    if not S.init() then return end
+    local pc, pawn = S.chain()
+    if not pawn then return end
+    local hp = readInteger(pawn + S.OFF_HP)
+    if not hp or hp &lt;= 0 or hp &gt; 200 then return end
+    if S.locks.health and hp &lt; 100 then writeInteger(pawn + S.OFF_HP, 100) end
+    if S.locks.ammo then S.tickAmmo(pawn) end
+    if S.locks.officers then S.tickOfficers(pawn) end
+    if S.locks.items then S.tickItems(pawn) end
+    S.updateDisplay(pawn)
+  end
+
+  function S.ensureTimer()
+    if S.tm then S.tm.Enabled = true; return end
+    S.tm = createTimer(40)
+    S.tm.OnTimer = function(t) pcall(S.tick) end
+  end
+
+  function S.stopIfIdle()
+    local L = S.locks
+    if (not L.health) and (not L.ammo) and (not L.officers) and (not L.items) then
+      if S.tm then S.tm.Enabled = false end
+    end
+  end
+end
+
+local S = SWAT4X
+if not S.init() then error("无法打开 Swat4.exe（请先启动游戏并进入任务）") end
+local pc, pawn = S.chain()
+if not pawn then error("未找到玩家角色：请先进入任务（主菜单 → CAREER）再激活") end
+local hp = readInteger(pawn + S.OFF_HP)
+if not hp or hp &lt;= 0 or hp &gt; 200 then error("玩家生命校验失败：未处于任务中或已阵亡") end
+S.scanOfficers()
+if #S.officers == 0 then error("未找到 4 名 SWAT 队员（OfficerRed/Blue ×2）：请确认已在任务中") end
+S.locks.officers = true
+S.ensureTimer()
+
+{$asm}
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+if SWAT4X then SWAT4X.locks.officers = false; SWAT4X.stopIfIdle() end
+
+{$asm}
+</AssemblerScript>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>7</ID>
+              <Description>"无限道具（投掷物·破门炸药·开锁器·手铐等不消耗）"</Description>
+              <VariableType>Auto Assembler Script</VariableType>
+              <AssemblerScript>[ENABLE]
+{$lua}
+if syntaxcheck then return end
+if SWAT4X == nil then SWAT4X = {} end
+local S = SWAT4X
+if not S.boot then
+  S.boot = true
+  S.OFF_CLIENT = 0x797FF8
+  S.OFF_VP = 0xB4
+  S.OFF_CTRL = 0x30
+  S.OFF_PAWN = 0x398
+  S.OFF_HP = 0x4FC
+  S.OFF_FOV = 0x3A4
+  S.OFF_ACTIVE = 0x63C
+  S.OFF_LOADOUT = 0x894
+  S.OFF_POCKETS = 0x414
+  S.OFF_BOOLFIELD = 0x3F4
+  S.NPOCKETS = 24
+  S.OFF_AMMO = 0x41C
+  S.OFF_CLIPSIZE = 0x3CC
+  S.OFF_CLIPARR = 0x3D8
+  S.OFF_CURCLIP = 0x400
+  S.OFF_RB_CUR = 0x3D4
+  S.OFF_RB_RES = 0x3D8
+  S.OFF_MAGSIZE = 0x570
+  S.NCLIPS = 10
+  S.cls = {}
+  S.itemClass = {}
+  S.otag = {}
+  S.officers = {}
+  S.oclass = {}
+  S.locks = { health = false, ammo = false, officers = false, items = false }
+  S.lastScan = 0
+  S.scanning = false
+
+  function S.init()
+    if getOpenedProcessID() ~= 0 then return true end
+    if openProcess("Swat4.exe") then return true end
+    return false
+  end
+
+  function S.fname(fv)
+    local core = getAddressSafe("core.dll")
+    if not core or core == 0 or not fv then return nil end
+    local data = readPointer(core + 0x28C2C0)
+    if not data or data == 0 then return nil end
+    local ent = readPointer(data + (fv % 65536) * 4)
+    if not ent or ent == 0 then return nil end
+    return readString(ent + 0x0C, 64, true)
+  end
+
+  function S.chain()
+    local eng = getAddressSafe("engine.dll")
+    if not eng or eng == 0 then return nil, nil end
+    local cli = readPointer(eng + S.OFF_CLIENT)
+    if not cli or cli == 0 then return nil, nil end
+    local vp = readPointer(cli + S.OFF_VP)
+    if not vp or vp == 0 then return nil, nil end
+    local pc = readPointer(vp + S.OFF_CTRL)
+    if not pc or pc == 0 then return nil, nil end
+    local pawn = readPointer(pc + S.OFF_PAWN)
+    if not pawn or pawn == 0 then return pc, nil end
+    return pc, pawn
+  end
+
+  function S.ammoKind(ammo)
+    local cl = readPointer(ammo + 0x24)
+    if not cl or cl == 0 then return 'unknown' end
+    local k = S.cls[cl]
+    if k then return k end
+    local kind = 'other'
+    local c = cl
+    local n = 0
+    while c and c ~= 0 and n &lt; 16 do
+      local fn = readInteger(c + 0x20)
+      if fn then
+        local nm = S.fname(fn)
+        if nm == 'ClipBasedAmmo' then kind = 'clip'; break end
+        if nm == 'RoundBasedAmmo' then kind = 'round'; break end
+      end
+      c = readPointer(c + 0x28)
+      n = n + 1
+    end
+    S.cls[cl] = kind
+    return kind
+  end
+
+  function S.ammoPtrs(pawn)
+    local item = readPointer(pawn + S.OFF_ACTIVE)
+    if not item or item == 0 then return nil, nil end
+    local ammo = readPointer(item + S.OFF_AMMO)
+    if not ammo or ammo &lt; 0x10000 then return item, nil end
+    return item, ammo
+  end
+
+  function S.tickAmmoItem(item)
+    if not item or item == 0 then return end
+    local ammo = readPointer(item + S.OFF_AMMO)
+    if not ammo or ammo &lt; 0x10000 then return end
+    local kind = S.ammoKind(ammo)
+    if kind == 'clip' then
+      local size = readInteger(ammo + S.OFF_CLIPSIZE)
+      if not size or size &lt;= 0 or size &gt; 200 then return end
+      for i = 0, S.NCLIPS - 1 do
+        local a = ammo + S.OFF_CLIPARR + i * 4
+        local v = readInteger(a)
+        if v and v &gt;= 0 and v &lt; size then writeInteger(a, size) end
+      end
+    elseif kind == 'round' then
+      local mag = readInteger(item + S.OFF_MAGSIZE)
+      if not mag or mag &lt;= 0 or mag &gt; 200 then mag = 8 end
+      local cur = readInteger(ammo + S.OFF_RB_CUR)
+      if cur and cur &lt; mag then writeInteger(ammo + S.OFF_RB_CUR, mag) end
+      local res = readInteger(ammo + S.OFF_RB_RES)
+      if res and res &lt; 900 then writeInteger(ammo + S.OFF_RB_RES, 999) end
+    end
+  end
+
+  function S.tickAmmo(pawn)
+    local item = readPointer(pawn + S.OFF_ACTIVE)
+    if not item or item == 0 then return end
+    S.tickAmmoItem(item)
+  end
+
+  function S.lockableItem(cl)
+    local use = S.itemClass[cl]
+    if use ~= nil then return use end
+    local hasHE, hasFW = false, false
+    local c = cl
+    local n = 0
+    while c and c ~= 0 and n &lt; 16 do
+      local fn = readInteger(c + 0x20)
+      local nm = fn and S.fname(fn) or ''
+      if nm == 'HandheldEquipment' then hasHE = true end
+      if nm == 'FiredWeapon' then hasFW = true end
+      c = readPointer(c + 0x28)
+      n = n + 1
+    end
+    if hasHE and hasFW then use = 2
+    elseif hasHE then use = 1
+    else use = 0 end
+    S.itemClass[cl] = use
+    return use
+  end
+
+  function S.pocketLocked(i)
+    return (i &gt;= 4 and i &lt;= 9) or (i &gt;= 12 and i &lt;= 14) or i == 16 or i == 17
+  end
+
+  function S.tickItems(pawn)
+    local lo = readPointer(pawn + S.OFF_LOADOUT)
+    if not lo or lo == 0 then return end
+    for i = 0, S.NPOCKETS - 1 do
+      if S.pocketLocked(i) then
+        local it = readPointer(lo + S.OFF_POCKETS + i * 4)
+        if it and it ~= 0 then
+          local cl = readPointer(it + 0x24)
+          if cl and cl ~= 0 then
+            local use = S.lockableItem(cl)
+            if use and use ~= 0 then
+              local v = readInteger(it + S.OFF_BOOLFIELD)
+              if v and (v % 2) == 0 then
+                writeInteger(it + S.OFF_BOOLFIELD, v + 1)
+              end
+              if use == 2 then S.tickAmmoItem(it) end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  function S.officerValid(o)
+    if not o or o == 0 then return false end
+    local cl = readPointer(o + 0x24)
+    if not cl or not S.oclass[cl] then return false end
+    local hp = readInteger(o + S.OFF_HP)
+    if not hp or hp &lt; 0 or hp &gt; 100 then return false end
+    local x = readFloat(o + 0x174); local y = readFloat(o + 0x178)
+    if not x or not y then return false end
+    if math.abs(x) + math.abs(y) &lt; 1 then return false end
+    return true
+  end
+
+  function S.scanOfficers()
+    if S.scanning then return end
+    S.scanning = true
+    local found = {}
+    local core = getAddressSafe("core.dll")
+    local data = core and readPointer(core + 0x294354) or nil
+    local num = core and readInteger(core + 0x294358) or nil
+    if data and data ~= 0 and num and num &gt; 0 and num &lt;= 600000 then
+      local tagOf = S.otag
+      for i = 0, num - 1 do
+        local o = readPointer(data + i * 4)
+        if o and o ~= 0 then
+          local cl = readPointer(o + 0x24)
+          if cl and cl ~= 0 then
+            local tag = tagOf[cl]
+            if tag == nil then
+              local fn = readInteger(cl + 0x20)
+              local nm = fn and S.fname(fn) or ''
+              if nm == 'OfficerRedOne' or nm == 'OfficerRedTwo' or nm == 'OfficerBlueOne' or nm == 'OfficerBlueTwo' then
+                tag = nm
+              else
+                tag = ''
+              end
+              tagOf[cl] = tag
+            end
+            if tag ~= '' then
+              S.oclass[cl] = true
+              local hp = readInteger(o + S.OFF_HP)
+              local x = readFloat(o + 0x174); local y = readFloat(o + 0x178)
+              if hp and hp &gt; 0 and hp &lt;= 100 and x and y and (math.abs(x) + math.abs(y) &gt; 1) then
+                found[#found + 1] = o
+              end
+            end
+          end
+        end
+      end
+    end
+    S.officers = found
+    S.scanning = false
+  end
+
+  function S.tickOfficers()
+    local ok = #S.officers &gt; 0
+    if ok then
+      for _, o in ipairs(S.officers) do
+        if not S.officerValid(o) then ok = false; break end
+      end
+    end
+    if not ok then
+      local now = os.clock()
+      if now - (S.lastScan or 0) &gt; 1.0 then
+        S.lastScan = now
+        S.scanOfficers()
+      end
+      if #S.officers == 0 then return end
+    end
+    for _, o in ipairs(S.officers) do
+      local hp = readInteger(o + S.OFF_HP)
+      if hp and hp &gt; 0 and hp &lt; 100 then writeInteger(o + S.OFF_HP, 100) end
+    end
+  end
+
+  function S.setAddr(rec, key, a)
+    if not rec or not a then return end
+    if S['da_' .. key] == a then return end
+    S['da_' .. key] = a
+    rec.Address = string.format('%X', a)
+  end
+
+  function S.updateDisplay(pawn)
+    local al = getAddressList()
+    local r1 = al.getMemoryRecordByDescription("玩家生命值")
+    S.setAddr(r1, 'hp', pawn + S.OFF_HP)
+    local item, ammo = S.ammoPtrs(pawn)
+    local r2 = al.getMemoryRecordByDescription("当前弹匣剩余")
+    local r3 = al.getMemoryRecordByDescription("当前弹匣容量")
+    if ammo then
+      local kind = S.ammoKind(ammo)
+      if kind == 'clip' then
+        local cur = readInteger(ammo + S.OFF_CURCLIP) or 0
+        if cur &lt; 0 or cur &gt; S.NCLIPS - 1 then cur = 0 end
+        S.setAddr(r2, 'clip', ammo + S.OFF_CLIPARR + cur * 4)
+        S.setAddr(r3, 'size', ammo + S.OFF_CLIPSIZE)
+      elseif kind == 'round' then
+        S.setAddr(r2, 'clip', ammo + S.OFF_RB_CUR)
+        S.setAddr(r3, 'size', item + S.OFF_MAGSIZE)
+      end
+    end
+  end
+
+  function S.tick()
+    if not S.init() then return end
+    local pc, pawn = S.chain()
+    if not pawn then return end
+    local hp = readInteger(pawn + S.OFF_HP)
+    if not hp or hp &lt;= 0 or hp &gt; 200 then return end
+    if S.locks.health and hp &lt; 100 then writeInteger(pawn + S.OFF_HP, 100) end
+    if S.locks.ammo then S.tickAmmo(pawn) end
+    if S.locks.officers then S.tickOfficers(pawn) end
+    if S.locks.items then S.tickItems(pawn) end
+    S.updateDisplay(pawn)
+  end
+
+  function S.ensureTimer()
+    if S.tm then S.tm.Enabled = true; return end
+    S.tm = createTimer(40)
+    S.tm.OnTimer = function(t) pcall(S.tick) end
+  end
+
+  function S.stopIfIdle()
+    local L = S.locks
+    if (not L.health) and (not L.ammo) and (not L.officers) and (not L.items) then
+      if S.tm then S.tm.Enabled = false end
+    end
+  end
+end
+
+local S = SWAT4X
+if not S.init() then error("无法打开 Swat4.exe（请先启动游戏并进入任务）") end
+local pc, pawn = S.chain()
+if not pawn then error("未找到玩家角色：请先进入任务（主菜单 → CAREER）再激活") end
+local hp = readInteger(pawn + S.OFF_HP)
+if not hp or hp &lt;= 0 or hp &gt; 200 then error("玩家生命校验失败：未处于任务中或已阵亡") end
+local lo = readPointer(pawn + S.OFF_LOADOUT)
+if not lo or lo == 0 then error("未找到装备栏（LoadOut）：请先进入 CAREER 任务") end
+local cnt = 0
+for i = 0, S.NPOCKETS - 1 do
+  if S.pocketLocked(i) then
+    local it = readPointer(lo + S.OFF_POCKETS + i * 4)
+    if it and it ~= 0 then
+      local cl = readPointer(it + 0x24)
+      if cl and cl ~= 0 then
+        local use = S.lockableItem(cl)
+        if use and use ~= 0 then cnt = cnt + 1 end
+      end
+    end
+  end
+end
+if cnt == 0 then error("装备栏中未找到可锁定的道具（投掷物/破门工具/开锁器/手铐等）") end
+S.locks.items = true
+S.ensureTimer()
+S.tickItems(pawn)
+
+{$asm}
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+if SWAT4X then SWAT4X.locks.items = false; SWAT4X.stopIfIdle() end
+
+{$asm}
+</AssemblerScript>
+            </CheatEntry>
+          </CheatEntries>
+        </CheatEntry>
+        <CheatEntry>
+          <ID>8</ID>
+          <Description>"【状态显示】只读 · 由作弊引擎自动跟随当前人物"</Description>
+          <GroupHeader>1</GroupHeader>
+          <CheatEntries>
+            <CheatEntry>
+              <ID>9</ID>
+              <Description>"玩家生命值"</Description>
+              <VariableType>4 Bytes</VariableType>
+              <Address>0</Address>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>10</ID>
+              <Description>"当前弹匣剩余"</Description>
+              <VariableType>4 Bytes</VariableType>
+              <Address>0</Address>
+            </CheatEntry>
+            <CheatEntry>
+              <ID>11</ID>
+              <Description>"当前弹匣容量"</Description>
+              <VariableType>4 Bytes</VariableType>
+              <Address>0</Address>
+            </CheatEntry>
+          </CheatEntries>
+        </CheatEntry>
+      </CheatEntries>
+    </CheatEntry>
+  </CheatEntries>
+  <UserdefinedSymbols/>
+</CheatTable>

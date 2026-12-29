@@ -1,0 +1,9 @@
+# 本地打包与日志
+*.zip
+*.log
+*.tmp
+
+# 编辑器
+.vs/
+.idea/
+.vscode/
