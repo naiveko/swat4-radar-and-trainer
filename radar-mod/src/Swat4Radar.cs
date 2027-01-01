@@ -1,4 +1,4 @@
-// SWAT 4 雷达 Mod v1.1.0 —— 外部只读透明覆盖层（本体 Swat4.exe + 资料片 Swat4X.exe 双版本）
+﻿// SWAT 4 雷达 Mod v1.2.0 —— 外部只读透明覆盖层（本体 Swat4.exe + 资料片 Swat4X.exe 双版本）
 // 只读 Swat4.exe / Swat4X.exe（GOG 黄金版，32 位 UE2 引擎）的内存：
 //   本体：engine.dll+0x797FF8、core.dll+0x28C2C0(GNames)
 //   资料片：engine.dll+0x7B2E68、core.dll+0x28E358(GNames)  —— 其余字段偏移两版相同
@@ -138,6 +138,7 @@ namespace Swat4Radar
         bool cfgShowHostages = true;
         float cfgUnitsPerMeter = 50f;
         string cfgLog = "";
+        int cfgRefreshMs = 33;   // 覆盖层刷新间隔（毫秒）；越小越跟手、雷达进程 CPU 越高（实测对游戏 1% low 无影响）
 
         // ---- 运行时 ----
         IntPtr gameHwnd = IntPtr.Zero;
@@ -146,6 +147,12 @@ namespace Swat4Radar
         long engineBase = 0;
         long coreBase = 0;
         System.Windows.Forms.Timer timer = new Timer();
+        // 字体只建一次复用（以前每帧 new Font）。绘制仍用 GDI+ DrawString（试过换 GDI TextRenderer，反而更慢，已弃用）；
+        // 下面的 TextRenderer.MeasureText 只用来给脏区矩形量个大概的文本尺寸。
+        readonly Font fontUi = new Font("Microsoft YaHei", 11f, FontStyle.Bold);
+        readonly Font fontLabel = new Font("Microsoft YaHei", 9.5f, FontStyle.Bold);
+        static readonly Color TextColor = Color.FromArgb(235, 235, 235);
+        const string HintLine = "F8 开关覆盖层   F9 仅最近敌人   红=敌人 绿=人质 蓝=队友";
         bool overlayOn = true;
         bool nearestOnly = false;
         bool keyToggleWasDown = false, keyModeWasDown = false;
@@ -164,6 +171,7 @@ namespace Swat4Radar
         Dictionary<int, string> nameByIdx = new Dictionary<int, string>();
         DateTime lastScan = DateTime.MinValue;
         DateTime lastLog = DateTime.MinValue;
+        int lastTopmostTick = 0;
 
         byte[] buf4 = new byte[4];
         byte[] buf8 = new byte[8];
@@ -185,11 +193,12 @@ namespace Swat4Radar
             StartPosition = FormStartPosition.Manual;
             BackColor = Color.Black;
             TransparencyKey = Color.Black;
-            DoubleBuffered = true;
+            // 不用 WinForms 双缓冲：4K 全屏尺寸的缓冲位图 blit 每帧都做一次太贵；改为只重画失效区
+            SetStyle(ControlStyles.Opaque | ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint, true);
             AutoScaleMode = AutoScaleMode.None;
             Text = "SWAT 4 Radar";
 
-            timer.Interval = 33;
+            timer.Interval = cfgRefreshMs;
             timer.Tick += OnTick;
             timer.Start();
             Log("BOOT log=[" + cfgLog + "] range=" + cfgRangeM + " fov=" + cfgFov + " max=" + cfgMaxMarkers);
@@ -224,6 +233,7 @@ namespace Swat4Radar
                     else if (k == "ShowHostages") cfgShowHostages = (v == "1" || v.ToLowerInvariant() == "true");
                     else if (k == "UnitsPerMeter") cfgUnitsPerMeter = float.Parse(v, CultureInfo.InvariantCulture);
                     else if (k == "Log") cfgLog = v;
+                    else if (k == "RefreshMs") cfgRefreshMs = int.Parse(v, CultureInfo.InvariantCulture);
                 }
                 catch { }
             }
@@ -231,6 +241,8 @@ namespace Swat4Radar
             if (cfgMaxMarkers < 1) cfgMaxMarkers = 1;
             if (cfgUnitsPerMeter < 1) cfgUnitsPerMeter = 50;
             if (cfgFov != 0 && (cfgFov < 30 || cfgFov > 140)) cfgFov = 0;
+            if (cfgRefreshMs < 16) cfgRefreshMs = 16;
+            if (cfgRefreshMs > 1000) cfgRefreshMs = 1000;
         }
 
         static int ParseKey(string v)
@@ -494,7 +506,7 @@ namespace Swat4Radar
                 dataOk = false;
                 if (Visible && overlayOn) { } // 继续显示“等待”提示
                 if (!overlayOn && Visible) Visible = true;
-                Invalidate();
+                InvalidateDirty();
                 return;
             }
 
@@ -506,9 +518,13 @@ namespace Swat4Radar
             if (w > 0 && h > 0 && (Bounds.Width != w || Bounds.Height != h || Left != origin.X || Top != origin.Y))
                 Bounds = new Rectangle(origin.X, origin.Y, w, h);
 
-            // SWAT 4 主窗口自己带 WS_EX_TOPMOST；每次 tick 把覆盖层重新压回置顶带最上层（不激活、不抢焦点）
-            if (w > 0 && h > 0)
+            // SWAT 4 主窗口自己带 WS_EX_TOPMOST；把覆盖层重新压回置顶带最上层（不激活、不抢焦点）。
+            // 实测 33ms 一次还是 2 秒一次对 1% low 没区别（都测过），2 秒一次只为少调系统调用。
+            if (w > 0 && h > 0 && (Environment.TickCount - lastTopmostTick) >= 2000)
+            {
+                lastTopmostTick = Environment.TickCount;
                 Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+            }
 
             bool vis = Native.IsWindowVisible(gameHwnd) && !Native.IsIconic(gameHwnd);
             if (vis != Visible) Visible = vis;
@@ -517,7 +533,96 @@ namespace Swat4Radar
             if (dataOk && (DateTime.Now - lastScan).TotalMilliseconds > 1000) ScanActors();
             if (!dataOk) { roster.Clear(); }
 
-            if (Visible) Invalidate();
+            if (Visible) InvalidateDirty();
+        }
+
+        // ---------- 脏区刷新 ----------
+        // 以前每 33ms 整窗 Invalidate()：3840x2160 的透明分层窗口整面重画 + 整面重传，
+        // 4K 下会把 1% low 从 ~140 拉到 ~30。改为只失效「上一帧画过的矩形 ∪ 这一帧要画的矩形」，
+        // OnPaint 里也只刷这段范围，其余像素保持原样（透明）。
+        // 注意：这样能把 1% low 从 ~26 救回 ~72，但救不回满值 ~128。实测结论（详见 README「性能」）：
+        //   无雷达 128 / 静态覆盖层（不刷新）142 / 每帧刷新覆盖层 72（33ms、150ms 一样）——
+        //   代价跟「刷新时被改动的屏幕面积」走（全屏散开的标记坏、只有顶栏时好），跟刷新频率、CPU 占用无关。
+        Rectangle[] lastPaintRects = new Rectangle[0];
+
+        void InvalidateDirty()
+        {
+            int W = ClientSize.Width, H = ClientSize.Height;
+            if (W <= 0 || H <= 0) return;
+            List<Rectangle> cur = ComputePaintRects(W, H);
+            using (Region reg = new Region())
+            {
+                reg.MakeEmpty();
+                bool any = false;
+                foreach (Rectangle r0 in cur) { reg.Union(r0); any = true; }
+                foreach (Rectangle r0 in lastPaintRects) { reg.Union(r0); any = true; }
+                lastPaintRects = cur.ToArray();
+                if (any) Invalidate(reg);
+            }
+        }
+
+        // 这一帧会画到的所有矩形：按实际文本尺寸收紧（以前每个标记固定 320x42、标题 1000x84）
+        List<Rectangle> ComputePaintRects(int W, int H)
+        {
+            List<Rectangle> rects = new List<Rectangle>();
+            if (!overlayOn) return rects;
+            if (!dataOk)
+            {
+                Size ws = TextRenderer.MeasureText("SWAT 4 雷达：等待进入任务…（" + statusText + "）", fontUi);
+                rects.Add(new Rectangle(18, 18, ws.Width + 20, ws.Height + 20));
+                return rects;
+            }
+            Size hs = TextRenderer.MeasureText(BuildHeader(), fontUi);
+            Size hs2 = TextRenderer.MeasureText(HintLine, fontLabel);
+            rects.Add(new Rectangle(16, 12, Math.Max(hs.Width, hs2.Width) + 24, 46 + hs2.Height + 10));
+
+            List<DrawItem> on, off;
+            int limit;
+            float nearestEnemyDist;
+            CollectDraw(W, H, out on, out off, out limit, out nearestEnemyDist);
+            int count = 0;
+            foreach (DrawItem d in on)
+            {
+                if (count >= limit) break;
+                if (nearestOnly && d.E.Kind == KIND_ENEMY && d.Dist > nearestEnemyDist + 0.01f) continue;
+                count++;
+                float sx = d.Sx, sy = d.Sy;
+                if (sy < 100) sy = 100;
+                if (sy > H - 46) sy = H - 46;
+                if (sx < 60) sx = 60;
+                if (sx > W - 60) sx = W - 60;
+                string label = d.E.Name;
+                if (nearestOnly) label = "最近敌人";
+                if (cfgShowDistance) label += string.Format(CultureInfo.InvariantCulture, " {0:0.0}m", d.Dist / cfgUnitsPerMeter);
+                Size ls = TextRenderer.MeasureText(label, fontLabel);
+                float ty = sy - ls.Height * 0.5f;
+                int l = (int)Math.Floor(sx - 11);
+                int t = (int)Math.Floor(Math.Min(sy - 11, ty - 4));
+                int r = (int)Math.Ceiling(sx + 12 + ls.Width + 16);
+                int b = (int)Math.Ceiling(Math.Max(sy + 11, ty + ls.Height + 6));
+                rects.Add(Rectangle.FromLTRB(Math.Max(0, l), Math.Max(0, t), Math.Min(W, r), Math.Min(H, b)));
+            }
+            if (!nearestOnly)
+            {
+                int slotsL = 0, slotsR = 0, maxOff = 8;
+                foreach (DrawItem d in off)
+                {
+                    if (count >= limit || (slotsL + slotsR) >= maxOff) break;
+                    count++;
+                    bool rightSide = d.Ang > 0;
+                    int slot = rightSide ? slotsR++ : slotsL++;
+                    float ax = rightSide ? (W - 44) : 44;
+                    float ay = 130 + slot * 30;
+                    string label = d.E.Name;
+                    if (cfgShowDistance) label += string.Format(CultureInfo.InvariantCulture, " {0:0.0}m", d.Dist / cfgUnitsPerMeter);
+                    Size ls = TextRenderer.MeasureText(label, fontLabel);
+                    if (rightSide)
+                        rects.Add(Rectangle.FromLTRB(Math.Max(0, (int)(ax - 36 - ls.Width)), (int)(ay - 20), W, Math.Min(H, (int)(ay + 20))));
+                    else
+                        rects.Add(Rectangle.FromLTRB(0, (int)(ay - 20), Math.Min(W, (int)(ax + 36 + ls.Width)), Math.Min(H, (int)(ay + 20))));
+                }
+            }
+            return rects;
         }
 
         void PollKeys()
@@ -534,41 +639,46 @@ namespace Swat4Radar
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            g.Clear(Color.Black);
+            // 只清掉本次真正需要重画的那块（e.ClipRectangle 受无效区域裁剪），不再整窗 3840x2160 清黑
+            using (SolidBrush bClear = new SolidBrush(Color.Black))
+                g.FillRectangle(bClear, e.ClipRectangle);
             if (!overlayOn) return;
             int W = ClientSize.Width, H = ClientSize.Height;
             if (W <= 0 || H <= 0) return;
 
-            using (Font fUi = new Font("Microsoft YaHei", 11f, FontStyle.Bold))
-            using (Font fSm = new Font("Microsoft YaHei", 9.5f, FontStyle.Bold))
-            using (SolidBrush bText = new SolidBrush(Color.FromArgb(235, 235, 235)))
+            using (SolidBrush bText = new SolidBrush(TextColor))
             {
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 if (!dataOk)
                 {
-                    g.DrawString("SWAT 4 雷达：等待进入任务…（" + statusText + "）", fUi, bText, 24, 24);
+                    g.DrawString("SWAT 4 雷达：等待进入任务…（" + statusText + "）", fontUi, bText, 24, 24);
                     return;
                 }
 
-                DrawMarkers(g, W, H, fSm);
+                DrawMarkers(g, W, H);
 
-                int nE = 0, nH = 0, nO = 0;
-                float near = float.MaxValue;
-                foreach (Ent en in roster)
-                {
-                    if (en.Hp <= 0) continue;
-                    if (en.Kind == KIND_ENEMY) { nE++; float d = Dist(en); if (d < near) near = d; }
-                    else if (en.Kind == KIND_HOSTAGE) nH++;
-                    else if (en.Kind == KIND_OFFICER) nO++;
-                }
-                string head = string.Format(CultureInfo.InvariantCulture, "SWAT 4 雷达  HP {0}  敌人 {1}  人质 {2}  队友 {3}", hp, nE, nH, nO);
-                if (nE > 0) head += string.Format(CultureInfo.InvariantCulture, "  最近敌人 {0:0.0}m", near / cfgUnitsPerMeter);
-                if (nearestOnly) head += "  [仅最近敌人]";
-                g.DrawString(head, fUi, bText, 22, 18);
-                g.DrawString("F8 开关覆盖层   F9 仅最近敌人   红=敌人 绿=人质 蓝=队友", fSm, bText, 22, 46);
+                g.DrawString(BuildHeader(), fontUi, bText, 22, 18);
+                g.DrawString(HintLine, fontLabel, bText, 22, 46);
             }
 
             if (Visible && (DateTime.Now - lastLog).TotalMilliseconds > 400) { lastLog = DateTime.Now; LogState(W, H); }
+        }
+
+        string BuildHeader()
+        {
+            int nE = 0, nH = 0, nO = 0;
+            float near = float.MaxValue;
+            foreach (Ent en in roster)
+            {
+                if (en.Hp <= 0) continue;
+                if (en.Kind == KIND_ENEMY) { nE++; float d = Dist(en); if (d < near) near = d; }
+                else if (en.Kind == KIND_HOSTAGE) nH++;
+                else if (en.Kind == KIND_OFFICER) nO++;
+            }
+            string head = string.Format(CultureInfo.InvariantCulture, "SWAT 4 雷达  HP {0}  敌人 {1}  人质 {2}  队友 {3}", hp, nE, nH, nO);
+            if (nE > 0) head += string.Format(CultureInfo.InvariantCulture, "  最近敌人 {0:0.0}m", near / cfgUnitsPerMeter);
+            if (nearestOnly) head += "  [仅最近敌人]";
+            return head;
         }
 
         float Dist(Ent en)
@@ -579,7 +689,8 @@ namespace Swat4Radar
 
         struct DrawItem { public Ent E; public float Dist, Ang, Fwd; public float Sx, Sy; public bool OnScreen; }
 
-        void DrawMarkers(Graphics g, int W, int H, Font fSm)
+        // 计算本帧要画的屏内标记 / 屏外箭头（DrawMarkers 与 ComputePaintRects 共用同一套筛选逻辑）
+        void CollectDraw(int W, int H, out List<DrawItem> on, out List<DrawItem> off, out int limit, out float nearestEnemyDist)
         {
             float cx = W * 0.5f, cy = H * 0.5f;
             float halfFov = fovDeg * 0.5f * (float)Math.PI / 180f;
@@ -592,9 +703,9 @@ namespace Swat4Radar
             float ux = -sp * cw, uy = -sp * sw, uz = cp;        // 上
             float camx = px, camy = py, camz = pz + eyeH;
 
-            List<DrawItem> on = new List<DrawItem>();
-            List<DrawItem> off = new List<DrawItem>();
-            float nearestEnemyDist = float.MaxValue;
+            on = new List<DrawItem>();
+            off = new List<DrawItem>();
+            nearestEnemyDist = float.MaxValue;
             foreach (Ent en in roster)
             {
                 if (en.Hp <= 0) continue;
@@ -621,14 +732,18 @@ namespace Swat4Radar
             on.Sort(delegate(DrawItem a, DrawItem b) { return a.Dist.CompareTo(b.Dist); });
             off.Sort(delegate(DrawItem a, DrawItem b) { return Math.Abs(a.Ang).CompareTo(Math.Abs(b.Ang)); });
 
-            int limit = nearestOnly ? 1 : cfgMaxMarkers;
+            limit = nearestOnly ? 1 : cfgMaxMarkers;
+        }
+
+        void DrawMarkers(Graphics g, int W, int H)
+        {
+            List<DrawItem> on, off;
+            int limit;
+            float nearestEnemyDist;
+            CollectDraw(W, H, out on, out off, out limit, out nearestEnemyDist);
             int count = 0;
 
-            using (Font fL = new Font("Microsoft YaHei", 9.5f, FontStyle.Bold))
-            using (StringFormat sf = new StringFormat())
             {
-                sf.Alignment = StringAlignment.Near;
-
                 // ---------- 屏内：目标头顶菱形 + 标签 ----------
                 foreach (DrawItem d in on)
                 {
@@ -645,7 +760,7 @@ namespace Swat4Radar
                     if (sy > H - 46) sy = H - 46;
                     if (sx < 60) sx = 60;
                     if (sx > W - 60) sx = W - 60;
-                    DrawTag(g, sx, sy, label, c, fL);
+                    DrawTag(g, sx, sy, label, c);
                 }
 
                 // ---------- 屏外：左右边缘箭头 ----------
@@ -664,11 +779,12 @@ namespace Swat4Radar
                         DrawArrow(g, ax, ay, rightSide, c);
                         string label = d.E.Name;
                         if (cfgShowDistance) label += string.Format(CultureInfo.InvariantCulture, " {0:0.0}m", d.Dist / cfgUnitsPerMeter);
-                        SizeF sz = g.MeasureString(label, fL);
+                        SizeF sz = g.MeasureString(label, fontLabel);
                         float tx = rightSide ? ax - 24 - sz.Width : ax + 24;
+                        float ty = ay - sz.Height * 0.5f;
                         using (SolidBrush bg = new SolidBrush(Color.FromArgb(60, 0, 0, 0)))
-                            g.FillRectangle(bg, tx - 3, ay - sz.Height * 0.5f - 1, sz.Width + 6, sz.Height + 2);
-                        using (SolidBrush tb = new SolidBrush(c)) g.DrawString(label, fL, tb, tx, ay - sz.Height * 0.5f);
+                            g.FillRectangle(bg, tx - 3, ty - 1, sz.Width + 6, sz.Height + 2);
+                        using (SolidBrush tb = new SolidBrush(c)) g.DrawString(label, fontLabel, tb, tx, ty);
                     }
                 }
             }
@@ -681,13 +797,13 @@ namespace Swat4Radar
             return ColOfficer;
         }
 
-        void DrawTag(Graphics g, float sx, float sy, string label, Color c, Font f)
+        void DrawTag(Graphics g, float sx, float sy, string label, Color c)
         {
-            SizeF sz = g.MeasureString(label, f);
+            SizeF sz = g.MeasureString(label, fontLabel);
             float tx = sx + 12, ty = sy - sz.Height * 0.5f;
             using (SolidBrush bg = new SolidBrush(Color.FromArgb(70, 0, 0, 0)))
                 g.FillRectangle(bg, tx - 3, ty - 1, sz.Width + 6, sz.Height + 2);
-            using (SolidBrush tb = new SolidBrush(c)) g.DrawString(label, f, tb, tx, ty);
+            using (SolidBrush tb = new SolidBrush(c)) g.DrawString(label, fontLabel, tb, tx, ty);
 
             PointF[] diamond = new PointF[]
             {
@@ -743,6 +859,8 @@ namespace Swat4Radar
         static void Main()
         {
             try { Native.SetProcessDPIAware(); } catch { }
+            // 覆盖层是旁观进程：用低于正常的优先级，别跟游戏主线程抢 CPU（改善 1% low）
+            try { Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new RadarForm());
